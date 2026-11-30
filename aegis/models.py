@@ -45,7 +45,10 @@ class Event:
     """One piece of disaster information, whatever its source.
 
     ``kind`` is one of: earthquake | tsunami | eew |
-    weather_warning | weather_forecast | typhoon.
+    weather_warning | weather_forecast | typhoon, or — for the
+    advisory kinds converted by convert_advisory — the hub kind
+    itself (flood | sediment | tornado | record-rain |
+    linear-rain | volcano | river | dam | heat | evacuation).
     ``raw`` keeps the source item for converters/engine helpers
     that need fields the display text does not carry; it is never
     serialised into webhook payloads.

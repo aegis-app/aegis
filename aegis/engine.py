@@ -141,10 +141,15 @@ class Engine:
         ])
 
     def check_weather(self) -> list[Event]:
-        return self._parallel([
+        # 📋 汎用種別（洪水予報〜避難情報）は地点照合を持たないため、
+        # 警報と同じ気象ポーリング間隔で一括取得する。通知判定は
+        # 既存種別と同じ process（記録→閾値→dispatch）を通る
+        tasks = [
             (f"fetch_warnings({loc.name})", (lambda loc=loc: weather.fetch_warnings(loc)))
             for loc in self.locations
-        ])
+        ]
+        tasks.append(("fetch_advisories", a2s.fetch_advisories))
+        return self._parallel(tasks)
 
     def briefing_events(self) -> list[Event]:
         """ブリーフィング用: 天気予報＋現在の気象＋警報＋最新の地震・津波＋
@@ -311,7 +316,7 @@ class Engine:
             self._a2s_client = a2s.StreamClient(
                 self._on_a2s_event, url=self.a2s_url, token=self.a2s_token)
             self._a2s_client.start()
-            print("   A.A.S: 地震・津波・EEW・気象警報は A.A.S からのみ取得します（SSE プッシュ受信＋REST ポーリング。台風は REST のみ）")
+            print("   A.A.S: 全 15 種別を A.A.S からのみ取得します（台風は REST のみ、それ以外は SSE プッシュ受信＋REST ポーリング）")
         else:
             print("   A.A.S: 未設定のため地震・津波・EEW・気象警報・台風は取得されません（a2s_url / a2s_token を設定してください）")
         last_eew = 0.0

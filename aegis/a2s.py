@@ -1,8 +1,9 @@
 # ============================================================
 # 📡 A2S client — A.A.S（Aegis Alert System）への唯一の取得経路
 # ============================================================
-"""Client for the A.A.S hub (A2S), the single intake for
-earthquakes, tsunamis, EEW, weather warnings and typhoons.
+"""Client for the A.A.S hub (A2S), the single intake for all
+15 event kinds: earthquakes, tsunamis, EEW, weather warnings,
+typhoons and the ten advisory kinds (flood … evacuation).
 
 📌 Contract (the hub's public API):
 - REST ``GET /v1/events`` (Bearer token) returns retained
@@ -35,6 +36,7 @@ import threading
 import urllib.request
 from urllib.parse import quote, urlencode
 
+from .convert_advisory import ADVISORY_KINDS, advisory_to_event
 from .convert_eew import eew_events_from_items
 from .convert_quake import merge_earthquake_items, quake_events_from_items
 from .convert_tsunami import tsunami_events_from_items
@@ -44,6 +46,14 @@ from .models import Event, Location, Severity
 from .weather_codes import WARNING_CODES
 
 A2S_SOURCE_LABEL = "A.A.S（Aegis Alert System）"
+
+# 📦 ハブが配信する全 15 種別（ハブの EVENT_KINDS が正）。検証・SSE
+# フィルタ・REST 取得はこの集合を基準にし、どの種別も無言で落とさない
+EVENT_KINDS = (
+    "quake", "eew", "tsunami", "warning", "typhoon",
+    "flood", "sediment", "tornado", "record-rain", "linear-rain",
+    "volcano", "river", "dam", "heat", "evacuation",
+)
 
 # 🔌 再接続までの待機（秒）。尽きたら最後の値を繰り返す
 DEFAULT_RECONNECT_DELAYS = (5.0, 10.0, 30.0, 60.0)
@@ -123,6 +133,40 @@ def is_a2s_event(v) -> bool:
                 and isinstance(v.get("warnings"), list) and _is_number(v.get("maxSeverity")))
     if kind == "typhoon":
         return isinstance(v.get("lines"), list)
+    # 📋 汎用種別（convert_advisory が扱う 10 種別）: ハブの型
+    # （aegis-alert-system/src/types.ts）の必須フィールドだけを見る。
+    # 河川・ダムは川の防災情報の取り込みが止まっていても、形の正しい
+    # イベント（フィクスチャ含む）は必ず通す
+    if kind == "flood":
+        return (isinstance(v.get("office"), str) and isinstance(v.get("river"), str)
+                and isinstance(v.get("reportDatetime"), str)
+                and _is_number(v.get("severity")) and isinstance(v.get("stations"), list))
+    if kind == "sediment":
+        return (isinstance(v.get("prefName"), str) and isinstance(v.get("cityName"), str)
+                and isinstance(v.get("reportDatetime"), str))
+    if kind == "tornado":
+        return (isinstance(v.get("office"), str) and isinstance(v.get("areas"), list)
+                and isinstance(v.get("reportDatetime"), str))
+    if kind == "record-rain":
+        return (isinstance(v.get("office"), str) and isinstance(v.get("areas"), list)
+                and isinstance(v.get("reportDatetime"), str))
+    if kind == "linear-rain":
+        return isinstance(v.get("office"), str) and isinstance(v.get("reportDatetime"), str)
+    if kind == "volcano":
+        return (isinstance(v.get("volcanoName"), str) and isinstance(v.get("category"), str)
+                and isinstance(v.get("reportDatetime"), str))
+    if kind == "river":
+        return (isinstance(v.get("stationCode"), str) and isinstance(v.get("observedAt"), str)
+                and isinstance(v.get("levelState"), str) and _is_number(v.get("stateSeverity")))
+    if kind == "dam":
+        return (isinstance(v.get("damCode"), str) and isinstance(v.get("observedAt"), str)
+                and isinstance(v.get("discharging"), bool))
+    if kind == "heat":
+        return (isinstance(v.get("areaCode"), str) and isinstance(v.get("areaName"), str)
+                and _is_number(v.get("level")) and isinstance(v.get("reportDatetime"), str))
+    if kind == "evacuation":
+        return (isinstance(v.get("prefName"), str) and isinstance(v.get("cityName"), str)
+                and isinstance(v.get("districts"), list) and isinstance(v.get("official"), bool))
     return False
 
 
@@ -446,6 +490,9 @@ def event_to_events(ev: dict, locations: list[Location] | None = None) -> list[E
     if kind == "typhoon":
         tev = typhoon_to_event(ev)
         return [tev] if tev is not None else []
+    if kind in ADVISORY_KINDS:
+        aev = advisory_to_event(ev, A2S_SOURCE_LABEL)
+        return [aev] if aev is not None else []
     return []
 
 
@@ -551,6 +598,22 @@ def fetch_typhoon() -> Event | None:
     return merged
 
 
+def fetch_advisories(limit: int = 50) -> list[Event]:
+    """汎用 10 種別（flood 〜 evacuation）を種別ごとに REST で取得し
+    Event 化する。河川・ダムはハブ側の取り込み停止中は保持イベントが
+    無く、空の結果がそのまま空リストになる（エラーにはしない）。"""
+    url, token = configured_settings()
+    if not (url and token):
+        return []
+    out: list[Event] = []
+    for kind in ADVISORY_KINDS:
+        for e in fetch_events(url, token, kind=kind, limit=limit):
+            aev = advisory_to_event(e, A2S_SOURCE_LABEL)
+            if aev is not None:
+                out.append(aev)
+    return out
+
+
 # ------------------------------------------------------------
 # 📡 SSE フレーム解析
 # ------------------------------------------------------------
@@ -636,8 +699,9 @@ class StreamClient:
     再生分を通知に使わないこと。
     """
 
-    # 🌀 台風はブリーフィング表示のみの利用のため SSE では受けない
-    ACCEPTED_KINDS = ("quake", "eew", "tsunami", "warning")
+    # 🌀 台風はブリーフィング表示のみの利用のため SSE では受けない。
+    # それ以外の 14 種別はすべて受ける（種別を無言で落とさない）
+    ACCEPTED_KINDS = tuple(k for k in EVENT_KINDS if k != "typhoon")
 
     def __init__(self, on_event, *, url: str, token: str | None = None,
                  user_agent: str = UA, delays=DEFAULT_RECONNECT_DELAYS,

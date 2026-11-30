@@ -242,10 +242,16 @@ def eew_events_from_items(data, locs: list[Location],
         else:
             est_depth_str = f"推定深さ約{est_depth_v}km"
         kind_label = "警報" if is_warn else "予報"
+        # 🕐 発生時刻（originTime）も本文に出す（Aegis 系共通仕様: 地震・
+        # EEW は発生・発表の両方を表示する。従来は発表のみで、発生時刻は
+        # 同一視キーと到達予想にだけ使っていた。原表記が無い電文では
+        # 発生の節ごと落とす。全体統一・段階 5）
+        origin = str(eq.get("originTime") or "")
+        time_part = f"発生: {origin} / " if origin else ""
         body = (
             f"【推定情報】推定震源: {hypo_name} / 推定最大震度 {scale_to_str(est_scale)} / "
             f"{'推定M不明' if est_mag < 0 else f'推定M{est_mag}'} / {est_depth_str} / "
-            f"発表: {item.get('time','')} / ※EEWの値は確定値ではなく推定値です（確定報で更新されます）"
+            f"{time_part}発表: {item.get('time','')} / ※EEWの値は確定値ではなく推定値です（確定報で更新されます）"
         )
         body += f" / 区分: 緊急地震速報（{kind_label}）"
         if serial is not None:

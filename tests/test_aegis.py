@@ -962,6 +962,312 @@ def test_http_retry_policy():
         http_client.FETCH_RETRY_DELAYS = orig_delays
 
 
+# ----------------------------------------
+# 📋 汎用種別（段階 4: 全 15 種別対応）
+# ----------------------------------------
+# フィクスチャはハブの型（aegis-alert-system/src/types.ts）の形に合わせる
+FLOOD_A2S = {
+    "kind": "flood", "key": "flood:水戸地方気象台:小貝川:小貝川",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "office": "水戸地方気象台", "river": "小貝川", "rivers": ["小貝川"],
+    "area": "小貝川", "category": "氾濫警戒情報", "categoryCode": "30",
+    "severity": 3, "cancelled": False,
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "title": "小貝川氾濫警戒情報", "headline": "小貝川の水位が上昇しています",
+    "text": "今後も水位の上昇が見込まれます",
+    "stations": [{"name": "押切観測所", "waterLevel": "2.50", "condition": "上昇"}],
+}
+SEDIMENT_A2S = {
+    "kind": "sediment", "key": "sediment:群馬県:高崎市",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "prefName": "群馬県", "cityName": "高崎市", "cityCode": "1020200",
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "headline": "土砂災害の危険度が高まっています", "released": False,
+}
+TORNADO_A2S = {
+    "kind": "tornado", "key": "tornado:前橋地方気象台:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "office": "前橋地方気象台", "areas": ["群馬県南部"],
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "validUntil": "2026-11-30T14:10:00+09:00",
+    "headline": "竜巻などの激しい突風が発生しやすい気象状況です",
+    "text": "空の様子に注意してください", "witnessed": False,
+}
+RECORD_RAIN_A2S = {
+    "kind": "record-rain", "key": "record-rain:金沢地方気象台:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "office": "金沢地方気象台", "areas": ["石川県能登"],
+    "station": "珠洲市付近", "rainfallMm": 100, "rainfallLabel": "約100ミリ",
+    "rainfallType": "analysis",
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "headline": "珠洲市付近で約100ミリ", "text": "災害の発生につながる猛烈な雨です",
+}
+LINEAR_RAIN_A2S = {
+    "kind": "linear-rain", "key": "linear-rain:福岡管区気象台:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "office": "福岡管区気象台", "title": "顕著な大雨に関する福岡県気象情報",
+    "areas": ["福岡県"],
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "headline": "線状降水帯が発生しています", "text": "命に危険が及ぶ災害が切迫しています",
+}
+VOLCANO_A2S = {
+    "kind": "volcano", "key": "volcano:桜島:噴火警報・予報:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "volcanoName": "桜島", "volcanoCode": "506", "lat": 31.59, "lon": 130.66,
+    "category": "噴火警報・予報", "level": 3, "levelName": "入山規制",
+    "areas": ["鹿児島県鹿児島市"],
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "title": "火山名 桜島 噴火警報（火口周辺）", "headline": "噴火警戒レベル3が継続しています",
+    "text": "南岳山頂火口から概ね2km以内では大きな噴石に警戒してください",
+    "plume": None, "eruption": None, "ashfall": None,
+}
+RIVER_A2S = {
+    "kind": "river", "key": "river:level:0861230400010",
+    "source": "kawabou", "sources": ["kawabou"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "metric": "level", "stationCode": "0861230400010", "stationName": "押切観測所",
+    "riverName": "小貝川", "systemName": "利根川水系", "lat": None, "lon": None,
+    "value": 3.2, "rain10m": None,
+    "observedAt": "2026/11/30 12:50", "time": "2026/11/30 12:50",
+    "levelState": "氾濫注意水位超過", "stateSeverity": 2,
+    "thresholds": {"standby": 2.0, "caution": 3.0, "refuge": None, "danger": None, "flood": None},
+}
+DAM_A2S = {
+    "kind": "dam", "key": "dam:0861230400020",
+    "source": "kawabou", "sources": ["kawabou"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "damCode": "0861230400020", "name": "テストダム", "riverName": "小貝川",
+    "systemName": "利根川水系", "lat": None, "lon": None,
+    "storageLevel": 120.5, "storageRate": 82.0, "inflow": 10.0, "outflow": 5.0,
+    "discharging": True, "observedAt": "2026/11/30 12:50", "time": "2026/11/30 12:50",
+}
+HEAT_A2S = {
+    "kind": "heat", "key": "heat:100000",
+    "source": "wbgt", "sources": ["wbgt"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "areaCode": "100000", "areaName": "群馬県", "prefName": "群馬県",
+    "level": 2, "levelName": "熱中症特別警戒アラート",
+    "target1": {"date": "2026/08/15", "flag": 2}, "target2": {"date": "2026/08/16", "flag": 0},
+    "maxWbgt": 35.0, "maxWbgtStation": "前橋",
+    "stations": [{"name": "前橋", "wbgt": 35.0}],
+    "reportDate": "2026/08/15", "reportTime": "14:00",
+    "reportDatetime": "2026-08-15T14:00:00+09:00", "time": "2026-08-15T14:00:00+09:00",
+    "released": False,
+}
+EVACUATION_A2S = {
+    "kind": "evacuation", "key": "evacuation:12:市原市",
+    "source": "evac-portal", "sources": ["evac-portal"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "prefCode": "12", "prefName": "千葉県", "cityCode": "", "cityName": "市原市",
+    "status": "issued", "maxLevel": 4, "headline": "令和8年台風第25号",
+    "announcedAt": "2026/11/30 08:00", "time": "2026/11/30 08:00",
+    "districts": [{"name": "辰巳台地区", "category": "避難指示", "level": 4,
+                   "status": "issued", "issuedAt": "2026/11/30 08:00",
+                   "households": 100, "people": 200}],
+    "totalHouseholds": 100, "totalPeople": 200,
+    "official": True, "sourceUrl": "https://example.invalid/evac",
+}
+WARNING_A2S = {
+    "kind": "warning", "key": "warning:100000:100010", "officeCode": "100000",
+    "prefName": "群馬県", "areaCode": "100010", "areaName": "南部",
+    "reportDatetime": "2026-11-17T11:00:00+09:00", "headline": "",
+    "warnings": [{"code": "03", "name": "大雨警報", "status": "発表", "severity": 3}],
+    "maxSeverity": 3, "time": "2026-11-17T11:00:00+09:00", "released": False,
+    "updatedAt": "2026-11-17T02:00:00Z",
+}
+TSUNAMI_A2S = {
+    "kind": "tsunami", "key": "552:t1", "time": "2026/11/17 10:05:00",
+    "cancelled": False, "grade": "Warning",
+    "areas": [{"name": "宮城県沿岸", "grade": "Warning", "maxHeightLabel": "3m",
+               "maxHeightValue": 3.0, "arrivalLabel": None, "firstHeightCondition": None}],
+    "updatedAt": "2026-11-17T01:05:00Z",
+}
+TYPHOON_A2S = {
+    "kind": "typhoon", "key": "typhoon:14", "lines": ["・台風第14号"],
+    "time": "2026/11/17 09:00:00", "updatedAt": "2026-11-17T00:00:00Z",
+}
+ADVISORY_FIXTURES = [FLOOD_A2S, SEDIMENT_A2S, TORNADO_A2S, RECORD_RAIN_A2S,
+                     LINEAR_RAIN_A2S, VOLCANO_A2S, RIVER_A2S, DAM_A2S,
+                     HEAT_A2S, EVACUATION_A2S]
+
+
+def test_advisory_validation():
+    from aegis import a2s
+    for fx in ADVISORY_FIXTURES:
+        assert a2s.is_a2s_event(fx), fx["kind"]
+    # 形が崩れたものは種別ごとに弾く（数値でない・必須欠落）
+    assert not a2s.is_a2s_event(dict(FLOOD_A2S, severity="3"))
+    assert not a2s.is_a2s_event(dict(RIVER_A2S, stateSeverity="2"))
+    assert not a2s.is_a2s_event(dict(DAM_A2S, discharging="yes"))
+    assert not a2s.is_a2s_event(dict(EVACUATION_A2S, official="yes"))
+    assert not a2s.is_a2s_event({k: v for k, v in SEDIMENT_A2S.items() if k != "cityName"})
+    # SSE の受け口は台風（REST のみ）を除く 14 種別
+    assert set(a2s.StreamClient.ACCEPTED_KINDS) == set(a2s.EVENT_KINDS) - {"typhoon"}
+    assert len(a2s.EVENT_KINDS) == 15
+
+
+def test_advisory_converters():
+    from aegis import a2s
+    from aegis.convert_advisory import advisory_to_event
+
+    def conv(fx):
+        evs = a2s.event_to_events(fx, [TAKASAKI])
+        assert len(evs) == 1, fx["kind"]
+        return evs[0]
+
+    flood = conv(FLOOD_A2S)
+    assert flood.kind == "flood" and flood.title == "小貝川氾濫警戒情報"
+    assert "発表時刻: 2026-11-30T13:00:00+09:00" in flood.body
+    assert "発生時刻" not in flood.body and "対象観測所の現況" in flood.body
+    assert flood.severity == Severity.HIGH and flood.raw["color"] == "#ef6c00"
+    assert "(出典: A.A.S" in flood.format_message()
+
+    sediment = conv(SEDIMENT_A2S)
+    assert sediment.title == "土砂災害警戒情報 群馬県 高崎市"
+    assert sediment.raw["color"] == "#d32f2f" and sediment.severity == Severity.HIGH
+
+    tornado = conv(TORNADO_A2S)
+    assert tornado.title == "竜巻注意情報" and "有効期限" in tornado.body
+    assert tornado.raw["color"] == "#e64a19"
+    witnessed = advisory_to_event(dict(TORNADO_A2S, witnessed=True), a2s.A2S_SOURCE_LABEL)
+    assert "目撃情報あり" in witnessed.title
+
+    rr = conv(RECORD_RAIN_A2S)
+    assert "雨量（1時間）: 約100ミリ（解析雨量）" in rr.body
+    assert rr.raw["color"] == "#5e35b1"
+
+    lr = conv(LINEAR_RAIN_A2S)
+    assert lr.title == "顕著な大雨に関する福岡県気象情報" and lr.raw["color"] == "#5e35b1"
+
+    volcano = conv(VOLCANO_A2S)
+    assert volcano.title == "桜島 噴火警報・予報"
+    assert "噴火警戒レベル: レベル3（入山規制）" in volcano.body
+    assert volcano.raw["color"] == "#ef6c00"
+
+    river = conv(RIVER_A2S)
+    assert river.title == "小貝川 押切観測所（氾濫注意水位超過）"
+    assert "観測時刻: 2026/11/30 12:50" in river.body
+    assert "発表時刻" not in river.body and "発生時刻" not in river.body
+    assert "基準水位: 水防団待機 2.0m / 氾濫注意 3.0m" in river.body
+    assert river.raw["color"] == "#ef6c00"
+
+    dam = conv(DAM_A2S)
+    assert dam.title == "テストダム（小貝川） 放流中"
+    assert "観測時刻: 2026/11/30 12:50" in dam.body and "貯水率: 82.0%" in dam.body
+    assert dam.raw["color"] == "#ef6c00"
+
+    heat = conv(HEAT_A2S)
+    assert heat.title == "熱中症特別警戒アラート 群馬県"
+    assert "日最高WBGT: 35.0（前橋）" in heat.body and "発表時刻" in heat.body
+    assert heat.raw["color"] == "#d32f2f"
+
+    evac = conv(EVACUATION_A2S)
+    assert evac.title == "避難情報 千葉県市原市"
+    assert "警戒レベル: レベル4 避難指示" in evac.body
+    assert "対象地区（1地区）: 辰巳台地区（避難指示）" in evac.body
+    assert evac.raw["color"] == "#8e24aa" and evac.severity == Severity.CRITICAL
+    assert "千葉県防災ポータル" in evac.source  # 公式はポータル名で出典を出す
+
+
+def test_advisory_evacuation_variants():
+    from aegis.convert_advisory import advisory_to_event
+    from aegis import a2s
+    label = a2s.A2S_SOURCE_LABEL
+    # 非公式（Yahoo フォールバック）は媒体名の出典＋本文の明示になる
+    yahoo = advisory_to_event(dict(EVACUATION_A2S, official=False, source="evac-yahoo"), label)
+    assert "Yahoo!天気・災害" in yahoo.source and "非公式ソース" in yahoo.body
+    # レベル色の正典: L5 黒 / L3 赤 / レベル不明 オレンジ / 解除 灰
+    assert advisory_to_event(dict(EVACUATION_A2S, maxLevel=5), label).raw["color"] == "#212121"
+    assert advisory_to_event(dict(EVACUATION_A2S, maxLevel=3), label).raw["color"] == "#d32f2f"
+    assert advisory_to_event(dict(EVACUATION_A2S, maxLevel=None), label).raw["color"] == "#ef6c00"
+    lifted = advisory_to_event(dict(EVACUATION_A2S, status="lifted", maxLevel=None), label)
+    assert lifted.raw["color"] == "#78909c" and "解除" in lifted.title
+    assert lifted.severity == Severity.INFO
+    # 地区は 10 件まで＋ほかN地区（切り捨てない）
+    many = dict(EVACUATION_A2S, districts=[
+        {"name": f"地区{i}", "category": "避難指示", "level": 4, "status": "issued",
+         "issuedAt": None, "households": None, "people": None} for i in range(12)])
+    ev = advisory_to_event(many, label)
+    assert "対象地区（12地区）" in ev.body and "ほか2地区" in ev.body
+    # 地区情報が無い（空配列）でも変換できる
+    empty = advisory_to_event(dict(EVACUATION_A2S, districts=[]), label)
+    assert empty is not None and "対象地区" not in empty.body
+
+
+def test_advisory_releases_and_empty_sets():
+    from aegis import a2s
+    from aegis.convert_advisory import advisory_events, advisory_to_event
+    label = a2s.A2S_SOURCE_LABEL
+    # 解除系も落とさず Event 化する（重要度 INFO で記録され、通知は閾値が決める）
+    assert advisory_to_event(dict(SEDIMENT_A2S, released=True), label).severity == Severity.INFO
+    assert advisory_to_event(dict(FLOOD_A2S, cancelled=True, severity=0), label).title.endswith("（解除）")
+    assert advisory_to_event(dict(HEAT_A2S, released=True, level=0, levelName="発表なし"), label) is not None
+    # 河川・ダムの空集合はそのまま空（取り込み停止中でもエラーにしない）
+    assert advisory_events([], label) == []
+    assert advisory_events(None, label) == []
+    a2s.set_config("", "")
+    assert a2s.fetch_advisories() == []
+    # 欠測（value が None・基準水位が全て None）でも変換できる
+    missing = advisory_to_event(dict(RIVER_A2S, value=None, levelState="欠測", stateSeverity=-1,
+                                     thresholds={"standby": None, "caution": None, "refuge": None,
+                                                 "danger": None, "flood": None}), label)
+    assert missing is not None and "現在水位: 欠測" in missing.body
+    assert missing.raw["color"] == "#757575"
+
+
+def test_advisory_rest_fetch():
+    from aegis import a2s
+    by_kind = {fx["kind"]: fx for fx in ADVISORY_FIXTURES}
+
+    def fake_fetch_json(url, headers=None):
+        kind = url.split("kind=")[1].split("&")[0]
+        return {"events": [by_kind[kind]] if kind in by_kind else []}
+
+    orig = a2s.fetch_json
+    a2s.fetch_json = fake_fetch_json
+    a2s.set_config("https://a2s.example", "test-token")
+    try:
+        evs = a2s.fetch_advisories()
+        assert {e.kind for e in evs} == set(by_kind), {e.kind for e in evs}
+    finally:
+        a2s.fetch_json = orig
+        a2s.set_config("", "")
+
+
+def test_no_kind_silently_dropped():
+    """全 15 種別の有効イベントを parse → validate → convert → notify
+    判定のパイプラインへ流し、どの種別も落とされないことを固定する。"""
+    from datetime import datetime
+    from aegis import a2s
+    now = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+    quake = dict(QUAKE_A2S, time=now, announcedTime=now)
+    eew = dict(EEW_A2S, time=now, originTime=now)
+    tsunami = dict(TSUNAMI_A2S, time=now)
+    fixtures = [quake, eew, tsunami, WARNING_A2S, TYPHOON_A2S] + ADVISORY_FIXTURES
+    assert [f["kind"] for f in fixtures] == list(a2s.EVENT_KINDS)
+    fake = _FakeNotifier()
+    eng = _engine(notifiers=[fake], locations=[TAKASAKI])
+    try:
+        converted_kinds = set()
+        for fx in fixtures:
+            assert a2s.is_a2s_event(fx), f"validation dropped {fx['kind']}"
+            evs = a2s.event_to_events(fx, [TAKASAKI])
+            assert evs, f"conversion dropped {fx['kind']}"
+            notified = eng.process(evs)
+            assert notified, f"notify decision dropped {fx['kind']}"
+            converted_kinds.add(fx["kind"])
+        assert converted_kinds == set(a2s.EVENT_KINDS)
+        assert len(fake.sent) >= 15  # 警報は地点照合で複数件になり得る
+    finally:
+        eng.store.close()
+
+
 if __name__ == "__main__":
     _tests = [(name, fn) for name, fn in sorted(globals().items())
               if name.startswith("test_") and callable(fn)]

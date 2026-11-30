@@ -525,6 +525,13 @@ def test_eew_conversion():
     evs = eew_events_from_items(items, [TAKASAKI])
     assert len(evs) == 2 and evs[0].event_id == evs[1].event_id  # 続報は同一 ID
     assert "緊急地震速報（警報）" in evs[0].title
+    # 発生・発表の両方を本文に出す（共通仕様・段階 5 で追加）
+    assert "発生: 2026/11/17 10:00:00" in evs[0].body
+    assert "発表: 2026/11/17 10:00:10" in evs[0].body
+    # 発生時刻の原表記が無い電文では発生の節ごと落とす
+    no_origin = eew_events_from_items([dict(items[0], earthquake={
+        "maxScale": 30, "hypocenter": base_eq["hypocenter"]})], [])[0]
+    assert "発生:" not in no_origin.body and "発表: 2026/11/17 10:00:10" in no_origin.body
     assert "高崎: 予想震度3" in evs[0].body  # 地点別予想震度は areaScales から導出
     # 取消は -cancel 付きの別イベントで MEDIUM
     cancel = eew_events_from_items([dict(items[0], isCancel=True, cancelled=True)], [])[0]

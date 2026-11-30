@@ -121,3 +121,12 @@ RainViewer・気象庁ナウキャスト ──▶ radar.py ──▶ cli ダッ
   A2S クライアントの振る舞い（SSE 受信・since= 復旧・イベント処理）を
   検証する。時刻依存の判定は now を注入できる形にし、固定時刻で検証
   する（実時刻依存のテストは将来壊れるため）。
+- **津波ラベルを Aegis Bot の正典へ統一する**（2026-11-30、Aegis 系
+  全体統一・段階 1）: 地震の津波の見通し（tsunamiKind）の文言が
+  Bot と別系統（「津波注意報レベル」「津波の有無は確認中」等）で、
+  NonEffective と Checking が確認中に落ちていた。ラベル表を
+  convert_tsunami の `TSUNAMI_KIND_LABELS` / `tsunami_kind_label`
+  に一本化し Bot の正典文言へ統一した（国外の Unknown は
+  「情報なし」、表に無い値は「調査中」）。津波 grade の表には
+  Unknown（中立な「津波情報」）を加え、警報級の無いイベントの
+  見出し「津波予報/情報」は「津波情報」に改めた。

@@ -16,8 +16,33 @@ from .models import Event, Severity
 TSUNAMI_GRADE_LABELS = {
     "MajorWarning": "大津波警報", "Warning": "津波警報",
     "Watch": "津波注意報", "Forecast": "津波予報",
+    # 📌 Unknown は中立な「津波情報」(Bot の正典)。語彙外の値は
+    # tsunami_grouped_text 側で【その他】に残る
+    "Unknown": "津波情報",
 }
-TSUNAMI_GRADE_ORDER = ["MajorWarning", "Warning", "Watch", "Forecast"]
+TSUNAMI_GRADE_ORDER = ["MajorWarning", "Warning", "Watch", "Forecast", "Unknown"]
+
+# 🌊 地震の津波の見通し (tsunamiKind) の表示文。文言の正は Aegis
+# Bot の TSUNAMI_KIND_TEXTS (文の形) で、Aegis 系全体統一・段階 1
+# で Bot 文言へ統一した。A.A.S の語彙は閉じている (7 値)
+TSUNAMI_KIND_LABELS = {
+    "None": "津波の心配はありません",
+    "NonEffective": "若干の海面変動が予想されますが、津波被害の心配はありません",
+    "Forecast": "若干の海面変動の可能性があります",
+    "Advisory": "津波注意報が発表されています",
+    "Warning": "津波警報が発表されています",
+    "Checking": "調査中",
+    "Unknown": "調査中",
+}
+
+
+def tsunami_kind_label(kind: str, foreign: bool = False) -> str:
+    """tsunamiKind の表示文を返す。国外イベントの Unknown は
+    「情報が無い」の意味のため「情報なし」へ振り替える。表に無い
+    値は生の内部値を出さず「調査中」へ倒す。"""
+    if foreign and kind == "Unknown":
+        return "情報なし"
+    return TSUNAMI_KIND_LABELS.get(kind, "調査中")
 
 
 def _area_text(a: dict) -> str:
@@ -109,7 +134,7 @@ def tsunami_events_from_items(items, source_label: str = "A.A.S（Aegis Alert Sy
             sev, label = Severity.HIGH, "津波注意報"
             guide = "海から上がり海岸から離れる。海水浴・磯釣りは中止"
         else:
-            sev, label = Severity.MEDIUM, "津波予報/情報"
+            sev, label = Severity.MEDIUM, "津波情報"
             guide = "公式の続報を確認する"
         title_areas, _total = tsunami_grouped_text(areas, max_names=8)
         body_areas, _ = tsunami_grouped_text(areas)

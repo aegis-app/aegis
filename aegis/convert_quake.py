@@ -16,6 +16,7 @@ telegram changes.
 """
 from __future__ import annotations
 
+from .convert_tsunami import tsunami_kind_label
 from .geo import haversine_km, known_depth, short_pref_name
 from .locations import city_match, location_city_names, location_intensity_notes, observation_points_note, quake_estimate_note
 from .models import Event, Location, Severity, scale_to_str, scale_to_severity
@@ -166,14 +167,12 @@ def quake_events_from_items(items, locs: list[Location],
             depth_str = "深さごく浅い"
         else:
             depth_str = f"深さ約{depth_v}km"
-        # 🌊 津波の見通しを日本語で明示する
-        tsunami_jp = {
-            "None": "津波の心配なし",
-            "Forecast": "若干の海面変動の可能性あり",
-            "Advisory": "津波注意報レベル",
-            "Warning": "津波警報レベル",
-            "Unknown": "津波の有無は確認中",
-        }.get(str(eq.get("domesticTsunami") or "None"), "津波の有無は確認中")
+        # 🌊 津波の見通しを日本語で明示する。文言は Bot の正典
+        # (convert_tsunami のラベル表) に一本化した。国外地震の
+        # Unknown は「情報なし」へ振り替わる
+        _issue_type = str((item.get("issue") or {}).get("type") or "")
+        tsunami_jp = tsunami_kind_label(
+            str(eq.get("domesticTsunami") or "None"), foreign=_issue_type == "Foreign")
         # 🌊 電文コメント原文（国外地震の津波コメント等）があれば本文へ併記する
         _comments = item.get("comments") or {}
         comment_text = str(_comments.get("freeFormComment") or _comments.get("text") or "")

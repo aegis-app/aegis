@@ -600,6 +600,45 @@ def test_tsunami_conversion():
     assert cancel.severity == Severity.MEDIUM and "解除" in cancel.title
 
 
+def test_tsunami_label_canon():
+    # 🌊 ラベル表の正典化 (Aegis 系全体統一・段階 1): grade の閉じた
+    # 語彙 5 値と tsunamiKind の閉じた語彙 7 値を全件列挙して固定する
+    from aegis.convert_tsunami import (TSUNAMI_GRADE_LABELS, TSUNAMI_KIND_LABELS,
+                                       tsunami_grouped_text, tsunami_kind_label)
+    assert TSUNAMI_GRADE_LABELS == {
+        "MajorWarning": "大津波警報", "Warning": "津波警報", "Watch": "津波注意報",
+        "Forecast": "津波予報", "Unknown": "津波情報",
+    }
+    assert TSUNAMI_KIND_LABELS == {
+        "None": "津波の心配はありません",
+        "NonEffective": "若干の海面変動が予想されますが、津波被害の心配はありません",
+        "Forecast": "若干の海面変動の可能性があります",
+        "Advisory": "津波注意報が発表されています",
+        "Warning": "津波警報が発表されています",
+        "Checking": "調査中",
+        "Unknown": "調査中",
+    }
+    # 国外の Unknown は「情報なし」、表に無い値は「調査中」へ倒す
+    assert tsunami_kind_label("Unknown", foreign=True) == "情報なし"
+    assert tsunami_kind_label("Unknown") == "調査中"
+    assert tsunami_kind_label("SomethingNew") == "調査中"
+    # grade Unknown の区域は【その他】でなく【津波情報】に集まる
+    text, total = tsunami_grouped_text([{"name": "区域A", "grade": "Unknown"},
+                                        {"name": "区域B", "grade": "Forecast"}])
+    assert total == 2 and "【津波情報】区域A" in text and "【津波予報】区域B" in text
+    # 地震の本文でも正典文言が出る (NonEffective が確認中に落ちない)
+    from aegis.convert_quake import quake_events_from_items
+    item = {"id": "q9", "time": "2026/11/17 10:00:00",
+            "issue": {"time": "2026/11/17 10:00:00", "type": "DetailScale", "correct": "None"},
+            "earthquake": {"time": "2026/11/17 09:58:00", "maxScale": 30,
+                           "domesticTsunami": "NonEffective",
+                           "hypocenter": {"name": "テスト震源", "magnitude": 4.0, "depth": 10,
+                                          "latitude": 35.0, "longitude": 139.0}},
+            "points": []}
+    ev = quake_events_from_items([item], [])[0]
+    assert "若干の海面変動が予想されますが、津波被害の心配はありません" in ev.body
+
+
 # ----------------------------------------
 # 🌦️ 天気・ニュース・レーダー
 # ----------------------------------------

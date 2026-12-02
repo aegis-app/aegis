@@ -22,6 +22,7 @@ NHK・RainViewer）にフォールバックする構成は旧実装から維持�
 | `models.py` | Severity / Event / Location、震度換算、地点の整合チェック |
 | `config.py` | 設定の既定値・読み込み・検証（地点・通知先） |
 | `http_client.py` | 取得基盤（リトライ方針つき fetch、gzip 対応） |
+| `log.py` | 運用ログ（ファミリー標準形式: JST 時刻・レベル・ソースタグ・原因チェーン） |
 | `geo.py` | 座標計算（距離・タイル・震央近接判定） |
 | `locations.py` | 設定 dict ⇄ Location の変換、地点名の照合 |
 | `convert_quake.py` | 地震電文（551 相当）の統合と Event 化 |
@@ -156,6 +157,24 @@ RainViewer・気象庁ナウキャスト ──▶ radar.py ──▶ cli ダッ
   「情報なし」、表に無い値は「調査中」）。津波 grade の表には
   Unknown（中立な「津波情報」）を加え、警報級の無いイベントの
   見出し「津波予報/情報」は「津波情報」に改めた。
+- **運用ログをファミリー標準形式へ統一する**（2026-12-02、共通仕様
+  COMMON-SPEC §6 への準拠）: 従来は標準の logging を使わず、
+  `[engine] … failed: …` のような場当たり的な print が発生箇所ごとに
+  散在していた。運用ログのチョークポイントとして `log.py` を新設し、
+  全行を `YYYY-MM-DD HH:mm:ss JST [LEVEL] [source] message` の 1 行
+  形式に統一した（時刻は JST 壁時計、レベルは INFO / WARN / ERROR で
+  Python の WARNING は WARN に寄せる、ソースタグはコンポーネント／
+  モジュール名）。移行対象は engine / notify の失敗出力と A2S
+  ストリームの接続・切断・再接続・取り込み失敗（StreamClient の
+  既定 log / warn）であり、エラーは `describe_error` で原因チェーン
+  （`__cause__`、無ければ抑制されていない `__context__`）を最大
+  4 段まで ` ← ` でつなぎ、後段に例外クラス名を含めて 1 行で出す
+  （参照実装 aegis-bot `src/log.ts` / ハブ `src/util.ts` と同一の
+  意味論）。標準ライブラリ logging 向けに同じ形式の
+  `FamilyLogFormatter` も用意した。ログに秘密情報は出さない。
+  ブリーフィング・通知本文・履歴などの利用者向け表示と、
+  FileNotifier の通知履歴ファイルはログではないため対象外とし、
+  従来どおり変更しない。
 
 ## 7. Aegis 系共通仕様
 

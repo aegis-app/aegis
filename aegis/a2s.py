@@ -42,6 +42,7 @@ from .convert_quake import merge_earthquake_items, quake_events_from_items
 from .convert_tsunami import tsunami_events_from_items
 from .http_client import UA, fetch_json
 from .locations import effective_locations
+from .log import describe_error, log_info, log_warn
 from .models import Event, Location, Severity
 from .weather_codes import WARNING_CODES
 
@@ -712,8 +713,10 @@ class StreamClient:
         self._user_agent = user_agent
         self._delays = tuple(delays) if delays else DEFAULT_RECONNECT_DELAYS
         self._open_stream = open_stream or _open_sse_stream
-        self._log = log or (lambda msg: print(msg, flush=True))
-        self._warn = warn or (lambda msg: print(msg, flush=True))
+        # 📝 既定の運用ログはファミリー標準形式（ソースタグ a2s）で出す。
+        # テスト等で log / warn が注入された場合はそちらをそのまま使う
+        self._log = log or (lambda msg: log_info("a2s", msg))
+        self._warn = warn or (lambda msg: log_warn("a2s", msg))
         self._stop = threading.Event()
         # 🧪 再接続待機は停止イベントで割り込めるようにする（テストで差し替え可能）
         self._wait = wait or self._stop.wait
@@ -766,7 +769,7 @@ class StreamClient:
             except Exception as e:
                 if self._stop.is_set():
                     break
-                self._warn(f"A2S ストリームから切断されました: {e}")
+                self._warn(f"A2S ストリームから切断されました: {describe_error(e)}")
             finally:
                 self._connected = False
                 if self._resp is not None:
@@ -818,4 +821,4 @@ class StreamClient:
             try:
                 self._on_event(parsed, replay)
             except Exception as e:
-                self._warn(f"A2S イベントの取り込みに失敗しました: {e}")
+                self._warn(f"A2S イベントの取り込みに失敗しました: {describe_error(e)}")

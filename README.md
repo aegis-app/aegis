@@ -93,7 +93,7 @@ optional `jma_city_name`), `notify_min_severity` (default `MEDIUM`),
 | SSE | `GET /v1/stream`; frames before the `ready` frame are replay (recorded, never notified); heartbeats are comments; read timeout 90 s |
 | Reconnect | Backoff 5 → 10 → 30 → 60 s; the last received `updatedAt` is sent as `since=` |
 | Dedupe | By `key` + `updatedAt` (500 entries); EEW re-notifies only on scale growth |
-| Kinds over SSE | All 18 hub kinds except typhoon (typhoon is REST-only, briefing-only) |
+| Kinds over SSE | All 19 hub kinds except typhoon (typhoon is REST-only, briefing-only) |
 
 ## 🔨 Build
 

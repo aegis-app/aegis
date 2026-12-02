@@ -222,7 +222,7 @@ def eew_action_guide(est_scale, is_warn: bool) -> str:
 
 
 def eew_events_from_items(data, locs: list[Location],
-                          source_label: str = "A.A.S（Aegis Alert System）",
+                          source_label: str = "A.A.S（Aegis Alert Service）",
                           default_is_warn: bool = False) -> list[Event]:
     """556 item のリストを Event リストへ変換する（純粋関数）。
     予報/警報の区別はタイトルに（予報）/（警報）と出し、報番号も表示する。"""

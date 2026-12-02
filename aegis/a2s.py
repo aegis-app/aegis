@@ -1,5 +1,5 @@
 # ============================================================
-# 📡 A2S client — A.A.S（Aegis Alert System）への唯一の取得経路
+# 📡 A2S client — A.A.S（Aegis Alert Service）への唯一の取得経路
 # ============================================================
 """Client for the A.A.S hub (A2S), the single intake for all
 19 event kinds: earthquakes, tsunamis, EEW, weather warnings,
@@ -46,7 +46,7 @@ from .log import describe_error, log_info, log_warn
 from .models import Event, Location, Severity
 from .weather_codes import WARNING_CODES
 
-A2S_SOURCE_LABEL = "A.A.S（Aegis Alert System）"
+A2S_SOURCE_LABEL = "A.A.S（Aegis Alert Service）"
 
 # 📦 ハブが配信する全 19 種別（ハブの EVENT_KINDS が正）。検証・SSE
 # フィルタ・REST 取得はこの集合を基準にし、どの種別も無言で落とさない

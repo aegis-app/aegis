@@ -145,7 +145,7 @@ def merge_earthquake_items(data) -> list[dict]:
 
 
 def quake_events_from_items(items, locs: list[Location],
-                            source_label: str = "A.A.S（Aegis Alert System）") -> list[Event]:
+                            source_label: str = "A.A.S（Aegis Alert Service）") -> list[Event]:
     """統合済み 551 item のリストを Event リストへ変換する（純粋関数）。
     同一視キー・本文・重要度の規則はここで一元的に決める。"""
     # 🌏 地点の市区町村候補と、最大震度地点の優先判定に使う

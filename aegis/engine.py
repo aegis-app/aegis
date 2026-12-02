@@ -33,6 +33,7 @@ from datetime import datetime
 from . import a2s, news, typhoon, weather
 from .convert_eew import eew_arrival_estimates
 from .locations import set_locations
+from .log import describe_error, log_error
 from .models import Event, Location, Severity
 from .notify import dispatch
 from .store import Store
@@ -111,7 +112,7 @@ class Engine:
                     return []
                 return r if isinstance(r, list) else [r]
             except Exception as e:
-                print(f"[engine] {name} failed: {e}", flush=True)
+                log_error("engine", f"{name} failed: {describe_error(e)}")
                 return []
         with ThreadPoolExecutor(max_workers=8) as ex:
             results = list(ex.map(run, tasks))
@@ -294,7 +295,7 @@ class Engine:
             if events:
                 self.process(events, record_only=replay)
         except Exception as e:
-            print(f"[engine] A2S イベントの取り込みに失敗しました: {e}", flush=True)
+            log_error("engine", f"A2S イベントの取り込みに失敗しました: {describe_error(e)}")
 
     # ------------------------------------------------------------
     # 🔁 自律ループ
@@ -354,5 +355,5 @@ class Engine:
                 self._failures += 1
                 # 📝 指数バックオフ（失敗が続くほど間隔を延ばし、上限は5分）
                 backoff = min(300, q_interval * (2 ** min(self._failures, 4)))
-                print(f"[engine] loop error ({self._failures}): {e} — {backoff}秒後に再試行", flush=True)
+                log_error("engine", f"loop error ({self._failures}): {describe_error(e)} — {backoff}秒後に再試行")
                 time.sleep(backoff)

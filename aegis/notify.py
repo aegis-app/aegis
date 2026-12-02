@@ -19,6 +19,7 @@ import urllib.request
 from pathlib import Path
 
 from . import __version__
+from .log import describe_error, log_error
 from .models import Event
 
 
@@ -90,7 +91,7 @@ class WebhookNotifier:
         try:
             urllib.request.urlopen(req, timeout=10)
         except Exception as e:
-            print(f"[notify] webhook failed: {e}", flush=True)
+            log_error("notify", f"webhook failed: {describe_error(e)}")
 
 
 # ------------------------------------------------------------
@@ -229,4 +230,4 @@ def dispatch(notifiers: list, ev: Event):
         try:
             n.send(ev)
         except Exception as e:
-            print(f"[notify] {type(n).__name__} failed: {e}", flush=True)
+            log_error("notify", f"{type(n).__name__} failed: {describe_error(e)}")

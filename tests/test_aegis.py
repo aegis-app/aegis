@@ -877,6 +877,75 @@ def test_notify_file_and_webhook():
     assert captured.get("ua") == f"AEGIS/{__version__}"
 
 
+def test_family_log_standard():
+    # 📝 Aegis ファミリー標準ログ形式（COMMON-SPEC §6、2026-12-02）
+    import io
+    import logging as _logging
+    import re
+    from contextlib import redirect_stderr, redirect_stdout
+    from datetime import datetime, timezone
+    from aegis import log as famlog
+
+    when_utc = datetime(2026, 12, 2, 5, 19, 33, tzinfo=timezone.utc)
+    assert famlog.format_log_time(when_utc) == "2026-12-02 14:19:33 JST"
+    line = famlog.format_log_line("WARN", "cwa", "本文", when=when_utc)
+    assert line == "2026-12-02 14:19:33 JST [WARN] [cwa] 本文", line
+    # Python の WARNING は WARN に、CRITICAL は ERROR に寄せる
+    assert famlog.format_log_line("WARNING", "a2s", "x", when=when_utc) == \
+        "2026-12-02 14:19:33 JST [WARN] [a2s] x"
+    assert "[ERROR]" in famlog.format_log_line("CRITICAL", "a2s", "x", when=when_utc)
+    # 既定の時刻でも標準形式の形になる
+    assert re.fullmatch(
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST \[INFO\] \[engine\] hello",
+        famlog.format_log_line("INFO", "engine", "hello"))
+
+    # 🧯 原因チェーン: __cause__ を最大 4 段まで ← でつなぎ、後段にクラス名
+    try:
+        try:
+            try:
+                raise TimeoutError("timed out")
+            except TimeoutError as e1:
+                raise ConnectionError("connect failed") from e1
+        except ConnectionError as e2:
+            raise RuntimeError("fetch failed") from e2
+    except RuntimeError as outer:
+        desc = famlog.describe_error(outer)
+    assert desc == "fetch failed ← ConnectionError: connect failed ← TimeoutError: timed out", desc
+    # 5 段のチェーンは 4 段で打ち切る
+    deep = ValueError("d5")
+    for i in (4, 3, 2, 1):
+        wrapper = RuntimeError(f"d{i}")
+        wrapper.__cause__ = deep
+        deep = wrapper
+    assert famlog.describe_error(deep).count(" ← ") == 3
+    # 文脈（__context__）も、明示的な抑制が無ければたどる
+    try:
+        try:
+            raise KeyError("missing")
+        except KeyError:
+            raise ValueError("bad value")
+    except ValueError as ctx_err:
+        assert famlog.describe_error(ctx_err) == "bad value ← KeyError: 'missing'"
+
+    # logging Formatter も同じ 1 行形式（ソースはロガー名、例外はチェーン表記）
+    record = _logging.LogRecord(
+        "engine", _logging.WARNING, __file__, 1, "loop failed", (), None)
+    assert re.fullmatch(
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST \[WARN\] \[engine\] loop failed",
+        famlog.FamilyLogFormatter().format(record))
+
+    # レベル別出力先: INFO は標準出力、ERROR は標準エラー出力
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out):
+        famlog.log_info("a2s", "接続しました")
+    with redirect_stderr(err):
+        famlog.log_error("engine", "loop error (1): boom")
+    assert re.fullmatch(
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST \[INFO\] \[a2s\] 接続しました\n",
+        out.getvalue())
+    assert "[ERROR] [engine] loop error (1): boom" in err.getvalue()
+
+
 def test_diagnose_format():
     from aegis import diagnose
     src_ok = [{"name": "A2S", "ok": True, "ms": 123, "detail": ""}]

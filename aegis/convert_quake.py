@@ -135,6 +135,9 @@ def merge_earthquake_items(data) -> list[dict]:
         merged_eq.update({"maxScale": max_scale if max_scale is not None else peq.get("maxScale", -1),
                           "domesticTsunami": tsunami, "hypocenter": merged_hypo})
         merged["earthquake"] = merged_eq
+        lg = pick(lambda it: it.get("lg") if isinstance(it.get("lg"), dict) else None)
+        if lg is not None:
+            merged["lg"] = lg
         merged["points"] = list(points_by_key.values())
         merged["_merged_count"] = len(g)
         merged_items.append(merged)
@@ -238,6 +241,29 @@ def quake_events_from_items(items, locs: list[Location],
             pref_note = " / 各地の震度:" + "".join(
                 f" {short_pref_name(k)} {scale_to_str(v)}" for k, v in top_prefs
             )
+        # 📳 長周期地震動の観測情報（階級は震度とは別の 1〜4 の素の整数）
+        lg_note = ""
+        lg = item.get("lg") if isinstance(item.get("lg"), dict) else None
+        if lg is not None:
+            try:
+                lg_max = int(lg.get("maxLgInt"))
+                lg_parts = [f"最大階級{lg_max}"]
+            except Exception:
+                lg_parts = []
+            lg_areas = []
+            for a in lg.get("areas") or []:
+                if isinstance(a, dict) and a.get("name") and isinstance(a.get("maxLgInt"), (int, float)):
+                    lg_areas.append(f"{a.get('name')} 階級{int(a['maxLgInt'])}")
+            if lg_areas:
+                lg_parts.append("地域別: " + "、".join(lg_areas))
+            lg_stations = []
+            for s in lg.get("stations") or []:
+                if isinstance(s, dict) and s.get("name") and isinstance(s.get("lgInt"), (int, float)):
+                    lg_stations.append(f"{s.get('name')} 階級{int(s['lgInt'])}")
+            if lg_stations:
+                lg_parts.append("観測点: " + "、".join(lg_stations))
+            if lg_parts:
+                lg_note = " / 長周期地震動: " + " / ".join(lg_parts)
         # 🕐 報種別ラベルと発表時刻（どの報の値か判別できるように）
         issue_time = _issue_time(item)
         issue_label = quake_issue_label(item)
@@ -250,7 +276,7 @@ def quake_events_from_items(items, locs: list[Location],
         est_note = f" / {est_note}" if est_note else ""
         body = (
             f"{eq.get('time','')}発生 / 震源: {place} / {mag_str} / {depth_str} / "
-            f"最大震度 {scale_to_str(max_scale)} / {tsunami_jp}{comment_note}{top_note}{obs_note}{loc_note}{local_note}{pref_note}{issue_note}{est_note}{map_note}"
+            f"最大震度 {scale_to_str(max_scale)} / {tsunami_jp}{comment_note}{top_note}{obs_note}{loc_note}{local_note}{pref_note}{lg_note}{issue_note}{est_note}{map_note}"
         )
         ev = Event(
             kind="earthquake",

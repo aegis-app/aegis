@@ -1,10 +1,11 @@
 # ============================================================
-# 📋 Convert advisory — 汎用種別（警報系 10 種別）の Event 化
+# 📋 Convert advisory — 汎用種別（警報系 13 種別）の Event 化
 # ============================================================
-"""Generic conversion for the ten advisory kinds added in the
-Aegis family unification stage 4: flood / sediment / tornado /
-record-rain / linear-rain / volcano / river / dam / heat /
-evacuation.
+"""Generic conversion for the thirteen advisory kinds: the ten
+added in the Aegis family unification stage 4 (flood / sediment /
+tornado / record-rain / linear-rain / volcano / river / dam /
+heat / evacuation) plus quake-advisory / weather-info /
+power-outage from the hub coverage expansion.
 
 📌 Design: ONE generic renderer plus a per-kind spec table
 (:data:`KIND_SPECS`) instead of ten bespoke converters. Each
@@ -38,7 +39,7 @@ from typing import Callable
 from .models import Event, Severity
 
 # ------------------------------------------------------------
-# 🏷️ 種別ラベル（全 15 種別。Bot / bosai の正典と一致）
+# 🏷️ 種別ラベル（全 18 種別）
 # ------------------------------------------------------------
 KIND_LABELS = {
     "quake": "地震情報",
@@ -56,13 +57,17 @@ KIND_LABELS = {
     "dam": "ダム情報",
     "heat": "熱中症警戒アラート",
     "evacuation": "避難情報",
+    "quake-advisory": "地震臨時・解説情報",
+    "weather-info": "気象情報",
+    "power-outage": "停電情報",
 }
 
-# 📌 このモジュールが扱う汎用 10 種別（ハブの EVENT_KINDS のうち
+# 📌 このモジュールが扱う汎用 13 種別（ハブの EVENT_KINDS のうち
 # 専用変換器が無いもの）
 ADVISORY_KINDS = (
     "flood", "sediment", "tornado", "record-rain", "linear-rain",
     "volcano", "river", "dam", "heat", "evacuation",
+    "quake-advisory", "weather-info", "power-outage",
 )
 
 
@@ -514,6 +519,173 @@ def _evacuation_lines(ev: dict) -> list[str]:
     return lines
 
 
+# ------------------------------------------------------------
+# 🌏 quake-advisory / 🌦️ weather-info / 🔌 power-outage
+# ------------------------------------------------------------
+QUAKE_ADVISORY_CATEGORY_LABELS = {
+    "nankai-temporary": "南海トラフ地震臨時情報",
+    "nankai-commentary": "南海トラフ地震関連解説情報",
+    "hokkaido-sanriku": "北海道・三陸沖後発地震注意情報",
+}
+
+
+def _quake_advisory_severity(ev: dict) -> Severity:
+    kw = _s(ev.get("keyword"))
+    if kw == "巨大地震警戒":
+        return Severity.CRITICAL
+    if kw == "巨大地震注意" or ev.get("category") == "hokkaido-sanriku":
+        return Severity.HIGH
+    if kw == "調査終了":
+        return Severity.INFO
+    return Severity.MEDIUM
+
+
+def _quake_advisory_color(ev: dict) -> str:
+    kw = _s(ev.get("keyword"))
+    if kw == "巨大地震警戒":
+        return "#d32f2f"
+    if kw == "巨大地震注意" or ev.get("category") == "hokkaido-sanriku":
+        return "#ef6c00"
+    return "#5e35b1"
+
+
+def _quake_advisory_title(ev: dict) -> str:
+    return _s(ev.get("title")) or QUAKE_ADVISORY_CATEGORY_LABELS.get(_s(ev.get("category")), KIND_LABELS["quake-advisory"])
+
+
+def _quake_advisory_lines(ev: dict) -> list[str]:
+    lines = _text_lines(ev)
+    parts: list[str] = []
+    cat = QUAKE_ADVISORY_CATEGORY_LABELS.get(_s(ev.get("category")))
+    if cat:
+        parts.append(f"分類: {cat}")
+    if _s(ev.get("keyword")):
+        parts.append(f"キーワード: {_s(ev.get('keyword'))}")
+    if _s(ev.get("office")):
+        parts.append(f"発表官署: {_s(ev.get('office'))}")
+    if parts:
+        lines.append(" / ".join(parts))
+    return lines
+
+
+def _weather_info_severity(ev: dict) -> Severity:
+    if _s(ev.get("category")) in ("大雨", "大雪・暴風雪", "台風"):
+        return Severity.HIGH
+    if _s(ev.get("category")) == "早期天候":
+        return Severity.LOW
+    return Severity.MEDIUM
+
+
+def _weather_info_color(ev: dict) -> str:
+    if _s(ev.get("category")) in ("大雨", "大雪・暴風雪", "台風"):
+        return "#ef6c00"
+    if _s(ev.get("category")) in ("高温", "低温"):
+        return "#e64a19"
+    return "#42a5f5"
+
+
+def _weather_info_title(ev: dict) -> str:
+    return _s(ev.get("title")) or KIND_LABELS["weather-info"]
+
+
+def _weather_info_lines(ev: dict) -> list[str]:
+    lines = _text_lines(ev)
+    parts: list[str] = []
+    if _s(ev.get("category")):
+        parts.append(f"分類: {_s(ev.get('category'))}")
+    areas = _join_names(ev.get("areas"))
+    if areas:
+        parts.append(f"対象地域: {areas}")
+    if _s(ev.get("office")):
+        parts.append(f"発表官署: {_s(ev.get('office'))}")
+    if parts:
+        lines.append(" / ".join(parts))
+    return lines
+
+
+POWER_OUTAGE_TRANSITION_LABELS = {
+    "occurred": "新規発生", "grew": "増加", "shrank": "減少（部分復旧）",
+    "changed": "内訳変更", "recovered": "全復旧",
+}
+POWER_OUTAGE_MUNICIPALITY_LIMIT = 10
+
+
+def _power_outage_severity(ev: dict) -> Severity:
+    if ev.get("status") == "recovered":
+        return Severity.INFO
+    total = _num(ev.get("totalHouseholds"))
+    if total is not None and total >= 1000:
+        return Severity.HIGH
+    return Severity.MEDIUM
+
+
+def _power_outage_color(ev: dict) -> str:
+    return "#43a047" if ev.get("status") == "recovered" else "#ef6c00"
+
+
+def _power_outage_title(ev: dict) -> str:
+    place = f"{_s(ev.get('prefName'))}".strip()
+    state = "停電復旧" if ev.get("status") == "recovered" else "停電情報"
+    utility = _s(ev.get("utilityName"))
+    return f"{state} {place}（{utility}）" if utility else f"{state} {place}"
+
+
+def power_outage_municipality_lines(ev: dict, limit: int = POWER_OUTAGE_MUNICIPALITY_LIMIT) -> list[str]:
+    out: list[str] = []
+    for m in (ev.get("municipalities") or [])[:limit]:
+        if not isinstance(m, dict):
+            continue
+        name = _s(m.get("name"))
+        if not name:
+            continue
+        seg = name
+        if _s(m.get("householdsLabel")):
+            seg += f" {_s(m.get('householdsLabel'))}"
+        districts = [d for d in (m.get("districts") or []) if isinstance(d, dict)]
+        if districts:
+            dparts = []
+            for d in districts:
+                dseg = _s(d.get("name"))
+                if _s(d.get("householdsLabel")):
+                    dseg += f" {_s(d.get('householdsLabel'))}"
+                if dseg:
+                    dparts.append(dseg)
+            if dparts:
+                seg += f"（地区: {'、'.join(dparts)}）"
+        out.append(seg)
+    return out
+
+
+def _power_outage_lines(ev: dict) -> list[str]:
+    lines: list[str] = []
+    parts: list[str] = []
+    if _s(ev.get("utilityName")):
+        parts.append(f"事業者: {_s(ev.get('utilityName'))}")
+    if _s(ev.get("prefName")):
+        parts.append(f"都道府県: {_s(ev.get('prefName'))}")
+    parts.append("状態: 復旧" if ev.get("status") == "recovered" else "状態: 停電中")
+    trans = POWER_OUTAGE_TRANSITION_LABELS.get(_s(ev.get("transition")))
+    if trans:
+        parts.append(f"遷移: {trans}")
+    if _s(ev.get("totalHouseholdsLabel")):
+        parts.append(f"合計: {_s(ev.get('totalHouseholdsLabel'))}")
+    else:
+        total = _num(ev.get("totalHouseholds"))
+        if total is not None:
+            parts.append(f"合計: {int(total):,}軒")
+    if parts:
+        lines.append(" / ".join(parts))
+    municipalities = [m for m in (ev.get("municipalities") or []) if isinstance(m, dict)]
+    if municipalities:
+        shown = power_outage_municipality_lines(ev)
+        rest = len(municipalities) - len(shown)
+        lines.append(f"停電市区町村（{len(municipalities)}件）: {'、'.join(shown)}"
+                     + (f" ほか{rest}市区町村" if rest > 0 else ""))
+    if _s(ev.get("sourceUrl")):
+        lines.append(f"出典URL: {_s(ev.get('sourceUrl'))}")
+    return lines
+
+
 def _evacuation_guide(ev: dict) -> str:
     if ev.get("status") == "lifted":
         return ""
@@ -570,6 +742,15 @@ KIND_SPECS: dict[str, KindSpec] = {
                      "涼しい場所で過ごし、水分・塩分をこまめに取る。外出は控えめに"),
     "evacuation": KindSpec(KIND_LABELS["evacuation"], evacuation_color, _evacuation_severity,
                            _evacuation_title, _evacuation_lines, "report", ""),
+    "quake-advisory": KindSpec(KIND_LABELS["quake-advisory"], _quake_advisory_color, _quake_advisory_severity,
+                               _quake_advisory_title, _quake_advisory_lines, "report",
+                               "気象庁の発表を確認し、地震への備えを見直す"),
+    "weather-info": KindSpec(KIND_LABELS["weather-info"], _weather_info_color, _weather_info_severity,
+                             _weather_info_title, _weather_info_lines, "report",
+                             "今後の気象情報と警報・注意報を確認する"),
+    "power-outage": KindSpec(KIND_LABELS["power-outage"], _power_outage_color, _power_outage_severity,
+                             _power_outage_title, _power_outage_lines, "reported",
+                             "復旧見込みは電力会社の発表を確認する。冷蔵庫の開閉を控え、懐中電灯を用意する"),
 }
 
 
@@ -578,6 +759,8 @@ def _time_of(ev: dict, spec: KindSpec) -> tuple[str, str]:
     発表時刻。避難情報の発表時刻は announcedAt（無ければ time）。"""
     if spec.time_kind == "observed":
         return "観測時刻", _s(ev.get("observedAt")) or _s(ev.get("time"))
+    if spec.time_kind == "reported":
+        return "情報時刻", _s(ev.get("reportedAt")) or _s(ev.get("time"))
     if ev.get("kind") == "evacuation":
         return "発表時刻", _s(ev.get("announcedAt")) or _s(ev.get("time"))
     return "発表時刻", _s(ev.get("reportDatetime")) or _s(ev.get("time"))

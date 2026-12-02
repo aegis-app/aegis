@@ -46,6 +46,20 @@ def _area_scale_str(area: dict) -> str:
     return ""
 
 
+def lg_range_label(lg_from, lg_to) -> str:
+    """長周期地震動階級（1〜4 の素の整数。震度階級ではない）の範囲表記。
+    to が無い場合は from のみ、from が無い場合は to のみを出す。"""
+    f = lg_from if isinstance(lg_from, (int, float)) and not isinstance(lg_from, bool) else None
+    to = lg_to if isinstance(lg_to, (int, float)) and not isinstance(lg_to, bool) else None
+    if f is not None and to is not None and int(to) != int(f):
+        return f"階級{int(f)}〜{int(to)}"
+    if f is not None:
+        return f"階級{int(f)}"
+    if to is not None:
+        return f"階級{int(to)}"
+    return ""
+
+
 def eew_location_scales(item: dict, locations: list[Location]) -> list[str]:
     """areas を地点の都道府県・一次細分区域に照合し、
     「高崎: 予想震度5弱」形式の地点別予想震度を返す。"""
@@ -118,6 +132,9 @@ def eew_area_forecasts(item: dict) -> list[str]:
         if not name:
             continue
         txt = f"{name}: 予想震度{s}"
+        lg = lg_range_label(a.get("lgFrom"), a.get("lgTo"))
+        if lg:
+            txt += f"（予想長周期地震動 {lg}）"
         if txt not in out:
             out.append(txt)
     return out
@@ -260,6 +277,11 @@ def eew_events_from_items(data, locs: list[Location],
             body += " / 最終報"
         if is_assumption:
             body += " / ※仮定震源要素（震源要素が仮定に基づく推定です）"
+        lgf = item.get("lgForecast") if isinstance(item.get("lgForecast"), dict) else None
+        if lgf is not None and not cancel:
+            lg_label = lg_range_label(lgf.get("from"), lgf.get("to"))
+            if lg_label:
+                body += f" / 予想長周期地震動: {lg_label}"
         area_forecasts = eew_area_forecasts(item)
         if area_forecasts and not cancel:
             body += " / 地域別予想震度（推定）: " + "、".join(area_forecasts)

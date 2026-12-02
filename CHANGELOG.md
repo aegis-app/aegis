@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### 追加
+- 対応種別を A.A.S の全 18 種別へ拡張した（カバレッジ拡張）: 地震臨時・解説情報（quake-advisory）・気象情報（weather-info）・停電情報（power-outage）を検証・SSE 受信（台風を除く 17 種別）・REST 取得のすべてで扱い、汎用レンダラーで Event 化する。あわせて EEW の予想長周期地震動（lgForecast / 区域別 lgFrom・lgTo）、地震の観測長周期地震動（lg）、津波の観測値（observations）を本文に表示する。表示しないコード値（lg.category / utilityId / prefCode）は DESIGN.md に製品差として記録し、raw に保持する
+
 ### 修正
 - EEW の本文に発生時刻（originTime）を併記するようにした（従来は発表時刻のみ。地震と同じく発生・発表の両方を表示する形へ。Aegis 系全体統一・段階 5）
 

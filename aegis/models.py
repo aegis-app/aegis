@@ -48,7 +48,8 @@ class Event:
     weather_warning | weather_forecast | typhoon, or — for the
     advisory kinds converted by convert_advisory — the hub kind
     itself (flood | sediment | tornado | record-rain |
-    linear-rain | volcano | river | dam | heat | evacuation).
+    linear-rain | volcano | river | dam | heat | evacuation |
+    quake-advisory | weather-info | power-outage).
     ``raw`` keeps the source item for converters/engine helpers
     that need fields the display text does not carry; it is never
     serialised into webhook payloads.

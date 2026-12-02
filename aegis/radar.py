@@ -1,10 +1,12 @@
 # ============================================================
-# 📡 Radar — RainViewer + 気象庁 降水ナウキャスト
+# 📡 Radar — 気象庁 降水ナウキャスト + RainViewer
 # ============================================================
 """Precipitation radar frames for the dashboard, from two sources.
 
-📌 RainViewer is easy but its rain tiles stop at zoom 7; the JMA
-nowcast tiles go to zoom 10. The dashboard shows both, and a
+📌 Family standard (2026-12-02 review): the JMA nowcast is the
+PRIMARY source and RainViewer is the SECONDARY / complementary
+source. RainViewer's rain tiles stop at zoom 7; the JMA nowcast
+tiles go to zoom 10. The dashboard shows both (JMA first), and a
 source that fails is reported as failed instead of silently
 disappearing.
 
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 from .http_client import fetch_json
 
+# 🌧️ RainViewer（第二ソース・副ソース）
 RAINVIEWER_MAPS_URL = "https://api.rainviewer.com/public/weather-maps.json"
 
 
@@ -83,7 +86,7 @@ def tile_xy(lat: float, lon: float, z: int) -> tuple[int, int]:
 
 
 # ------------------------------------------------------------
-# 🌧️ 気象庁 降水ナウキャスト（第二ソース）
+# 🌧️ 気象庁 降水ナウキャスト（第一ソース・主ソース）
 # ------------------------------------------------------------
 # 対象時刻一覧: .../nowc/targetTimes_N1.json（実況の配列、新しい順）
 # タイル: .../nowc/{basetime}/none/{validtime}/surf/hrpns/{z}/{x}/{y}.png
@@ -91,10 +94,10 @@ JMA_NOWCAST_TARGET_URL = "https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTi
 JMA_NOWCAST_TILE_BASE = "https://www.jma.go.jp/bosai/jmatile/data/nowc"
 JMA_NOWCAST_MAX_ZOOM = 10
 
-# 📝 RainViewer の z7 拡大に関する利用者向け注記
+# 📝 RainViewer（副ソース）の z7 拡大に関する利用者向け注記
 RADAR_RESOLUTION_NOTE = (
-    "※ RainViewer の雨タイルはズーム7までしか提供されないため、表示は拡大表示で"
-    "実効解像度が粗くなります。高解像度で見たい場合は気象庁ナウキャスト（ズーム10まで）を併用してください"
+    "※ RainViewer（副ソース）の雨タイルはズーム7までしか提供されないため、表示は拡大表示で"
+    "実効解像度が粗くなります。高解像度な表示は主ソースの気象庁ナウキャスト（ズーム10まで）をご覧ください"
 )
 
 

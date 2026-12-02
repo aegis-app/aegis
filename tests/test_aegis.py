@@ -85,6 +85,33 @@ def test_location_validation():
             pass
 
 
+def test_pref_office_code_resolution():
+    # 🗾 予報官署コード（ハブ officeCode の体系）でも都道府県名へ解決できる
+    # （北海道・鹿児島・沖縄は都道府県コードと官署コードが一致しない）
+    from aegis.geo import PREF_NAMES
+    from aegis.models import location_warnings
+    for code in ("011000", "012000", "013000", "014030", "014100",
+                 "015000", "016000", "017000"):
+        assert PREF_NAMES[code] == "北海道", code
+    assert PREF_NAMES["460100"] == "鹿児島県"
+    assert PREF_NAMES["460040"] == "鹿児島県"
+    assert PREF_NAMES["460000"] == "鹿児島県"  # 従来の都道府県コードも維持
+    assert PREF_NAMES["471000"] == "沖縄県"
+    for code in ("472000", "473000", "474000"):
+        assert PREF_NAMES[code] == "沖縄県", code
+    # 官署コードの地点でも bbox 照合が効く（座標が合えば警告なし）
+    assert location_warnings(Location("札幌", 43.06, 141.35, "016000", "")) == []
+    assert location_warnings(Location("札幌", 43.06, 141.35, "011000", "")) == []
+    assert location_warnings(Location("鹿児島", 31.56, 130.56, "460100", "")) == []
+    assert location_warnings(Location("那覇", 26.21, 127.68, "471000", "")) == []
+    assert location_warnings(Location("那覇", 26.21, 127.68, "473000", "")) == []
+    # EEW の地点別予想震度も官署コードの地点で照合できる
+    from aegis.convert_eew import eew_location_scales
+    item = {"areas": [{"pref": "北海道", "name": "石狩地方", "scaleFrom": 30}]}
+    sapporo = Location("札幌", 43.06, 141.35, "011000", "石狩地方")
+    assert eew_location_scales(item, [sapporo]) == ["札幌: 予想震度3"]
+
+
 def test_config_and_env_override():
     import os
     from aegis.config import DEFAULT_CONFIG, load_config
@@ -973,6 +1000,36 @@ def test_cli_esc_and_radar_marker():
     assert "/256/8/" not in html  # 雨タイルに z8 は使わない
     assert html.count("/256/7/") == 4  # 雨タイルは z7 で 4 枚
     assert f"left:{mx:.1f}px;top:{my:.1f}px" in html
+
+
+def test_dashboard_radar_order_and_labels():
+    # 📡 家族標準: 主ソース＝気象庁ナウキャスト、副ソース＝RainViewer。
+    # ダッシュボードでは主の節が先に来て、見出しにも主/副が明示される
+    from aegis import cli, news, radar, weather_tables
+
+    class FakeEng:
+        locations = [TAKASAKI]
+
+    orig = (radar.fetch_jma_nowcast_frame_cached, radar.fetch_radar_frame_cached,
+            weather_tables.fetch_weather_tables, news.fetch_news)
+    try:
+        radar.fetch_jma_nowcast_frame_cached = lambda now=None: {
+            "basetime": "20261117010000", "validtime": "20261117010000"}
+        radar.fetch_radar_frame_cached = lambda now=None: {
+            "path": "/v2/radar/1700000000", "time": 1700000000}
+        weather_tables.fetch_weather_tables = lambda loc: {}
+        news.fetch_news = lambda limit=8: []
+        html = cli._dashboard_extras(FakeEng())
+    finally:
+        (radar.fetch_jma_nowcast_frame_cached, radar.fetch_radar_frame_cached,
+         weather_tables.fetch_weather_tables, news.fetch_news) = orig
+    jma_at = html.index("主ソース: 気象庁ナウキャスト")
+    rv_at = html.index("副ソース: RainViewer")
+    assert jma_at < rv_at, "JMA (primary) section must come before RainViewer (secondary)"
+    assert "第二ソース" not in html
+    # 解像度注記も主/副の順序と矛盾しない
+    assert "主ソースの気象庁ナウキャスト" in radar.RADAR_RESOLUTION_NOTE
+    assert "副ソース" in radar.RADAR_RESOLUTION_NOTE
 
 
 def test_assistant_routing():

@@ -126,7 +126,7 @@ def radar_marker_pixel(loc: Location, z: int = 8) -> tuple[float, float]:
 
 
 def _jma_radar_section(loc: Location, frame: dict, frame_time: str) -> str:
-    """気象庁 降水ナウキャストのレーダー（第二ソース）。
+    """気象庁 降水ナウキャストのレーダー（第一ソース・主ソース）。
     地理院タイル＋ナウキャストタイルをズーム10の 3×3 グリッドで重ねる
     （ナウキャストは z10 まで提供されるため拡大なしで表示できる）。"""
     z = radar.JMA_NOWCAST_MAX_ZOOM
@@ -145,17 +145,18 @@ def _jma_radar_section(loc: Location, frame: dict, frame_time: str) -> str:
                 f"<img class='ov' src='{over}' alt='' style='left:0;top:0;width:256px;height:256px'></div>"
             )
     return (
-        f"<h2>🌧 気象レーダー（気象庁ナウキャスト・{_esc(loc.name)}）</h2>"
+        f"<h2>🌧 気象レーダー（主ソース: 気象庁ナウキャスト・{_esc(loc.name)}）</h2>"
         f"<div class='radar'>{''.join(cells)}"
         f"<div class='marker' style='left:{mx:.1f}px;top:{my:.1f}px'></div></div>"
-        f"<p class='src'>レーダー: {frame_time} 時点 / 気象庁 降水ナウキャスト（ズーム{z}）・地図: 国土地理院</p>"
+        f"<p class='src'>レーダー: {frame_time} 時点 / 気象庁 降水ナウキャスト（主ソース・ズーム{z}）・地図: 国土地理院</p>"
     )
 
 
 def _radar_section(loc: Location, frame: dict, frame_time: str) -> str:
     """地点中心のレーダー画像（地理院タイル z8 の3×3グリッド＋RainViewer）。
-    RainViewer のタイルは z7 までしか提供されず、z8 ではバナー画像が
-    返ってくるため、雨タイルは z7 で取得し絶対配置で重ねる。
+    RainViewer は副ソース（第二ソース）で、主ソースの気象庁ナウキャストの
+    節の後に表示する。RainViewer のタイルは z7 までしか提供されず、z8 では
+    バナー画像が返ってくるため、雨タイルは z7 で取得し絶対配置で重ねる。
     マーカーは地点の実位置（小数タイル座標）に置く。"""
     z = 8
     n = 2 ** z
@@ -181,10 +182,10 @@ def _radar_section(loc: Location, frame: dict, frame_time: str) -> str:
                 f"style='left:{left}px;top:{top}px;width:512px;height:512px'>"
             )
     return (
-        f"<h2>🌧 気象レーダー（{_esc(loc.name)}）</h2>"
+        f"<h2>🌧 気象レーダー（副ソース: RainViewer・{_esc(loc.name)}）</h2>"
         f"<div class='radar'>{''.join(cells)}{''.join(overs)}"
         f"<div class='marker' style='left:{mx:.1f}px;top:{my:.1f}px'></div></div>"
-        f"<p class='src'>レーダー: {frame_time} 時点 / RainViewer（気象庁データ）・地図: 国土地理院</p>"
+        f"<p class='src'>レーダー: {frame_time} 時点 / RainViewer（副ソース・気象庁データ）・地図: 国土地理院</p>"
         f"<p class='src'>{_esc(radar.RADAR_RESOLUTION_NOTE)}</p>"
     )
 
@@ -246,8 +247,20 @@ def _dashboard_extras(eng: Engine) -> str:
             tables = None
         if tables and (tables.get("hourly") or tables.get("weekly") or tables.get("pops")):
             parts.append(_weather_section(loc, tables))
-    # 📡 レーダーは RainViewer と気象庁ナウキャストの2ソース。
+    # 📡 レーダーは気象庁ナウキャスト（主ソース）と RainViewer
+    # （副ソース）の2ソース。表示順も主→副にそろえる（家族標準）。
     # フレーム取得は鮮度連動キャッシュ経由
+    jma_frame = None
+    try:
+        jma_frame = radar.fetch_jma_nowcast_frame_cached()
+    except Exception:
+        jma_frame = None
+    if jma_frame:
+        jtime = radar.jma_nowcast_time_text(jma_frame)
+        for loc in eng.locations:
+            parts.append(_jma_radar_section(loc, jma_frame, jtime))
+    else:
+        parts.append("<h2>🌧 気象レーダー（主ソース: 気象庁ナウキャスト）</h2><p class='src'>⚠ 気象庁ナウキャストを取得できませんでした（通信状態を確認してください）</p>")
     frame = None
     try:
         frame = radar.fetch_radar_frame_cached()
@@ -265,18 +278,7 @@ def _dashboard_extras(eng: Engine) -> str:
         for loc in eng.locations:
             parts.append(_radar_section(loc, frame, ftime))
     else:
-        parts.append("<h2>🌧 気象レーダー</h2><p class='src'>⚠ RainViewerレーダーを取得できませんでした（通信状態を確認してください）。気象庁ナウキャストで代替表示します</p>")
-    jma_frame = None
-    try:
-        jma_frame = radar.fetch_jma_nowcast_frame_cached()
-    except Exception:
-        jma_frame = None
-    if jma_frame:
-        jtime = radar.jma_nowcast_time_text(jma_frame)
-        for loc in eng.locations:
-            parts.append(_jma_radar_section(loc, jma_frame, jtime))
-    else:
-        parts.append("<h2>🌧 気象レーダー（気象庁ナウキャスト）</h2><p class='src'>⚠ 気象庁ナウキャストを取得できませんでした（通信状態を確認してください）</p>")
+        parts.append("<h2>🌧 気象レーダー（副ソース: RainViewer）</h2><p class='src'>⚠ RainViewerレーダーを取得できませんでした（通信状態を確認してください）</p>")
     items: list[dict] = []
     try:
         items = news_mod.fetch_news(limit=8)

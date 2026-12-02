@@ -1039,7 +1039,7 @@ def test_http_retry_policy():
 
 
 # ----------------------------------------
-# 📋 汎用種別（段階 4: 全 15 種別対応 → 18 種別へ拡張）
+# 📋 汎用種別（段階 4: 全 15 種別対応 → 19 種別へ拡張）
 # ----------------------------------------
 # フィクスチャはハブの型（aegis-alert-system/src/types.ts）の形に合わせる
 FLOOD_A2S = {
@@ -1201,10 +1201,22 @@ POWER_OUTAGE_A2S = {
     "reportedAt": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
     "sourceUrl": "https://example.invalid/power", "transition": "occurred",
 }
+TELECOM_OUTAGE_A2S = {
+    "kind": "telecom-outage", "key": "telecom-outage:docomo:kanto:20261130",
+    "source": "telecom-outage", "sources": ["telecom-outage"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "carrier": "docomo", "carrierName": "NTTドコモ", "status": "down",
+    "areas": [{"name": "東京都", "status": "down"},
+              {"name": "神奈川県", "status": "degraded"}],
+    "startedAt": "2026-11-30T12:30:00+09:00", "endedAt": None,
+    "detail": "対象サービス: 音声通話・データ通信",
+    "reportedAt": None, "time": "2026-11-30T12:30:00+09:00",
+    "sourceUrl": "https://example.invalid/docomo-status",
+}
 ADVISORY_FIXTURES = [FLOOD_A2S, SEDIMENT_A2S, TORNADO_A2S, RECORD_RAIN_A2S,
                      LINEAR_RAIN_A2S, VOLCANO_A2S, RIVER_A2S, DAM_A2S,
                      HEAT_A2S, EVACUATION_A2S, QUAKE_ADVISORY_A2S,
-                     WEATHER_INFO_A2S, POWER_OUTAGE_A2S]
+                     WEATHER_INFO_A2S, POWER_OUTAGE_A2S, TELECOM_OUTAGE_A2S]
 
 
 def test_advisory_validation():
@@ -1217,9 +1229,9 @@ def test_advisory_validation():
     assert not a2s.is_a2s_event(dict(DAM_A2S, discharging="yes"))
     assert not a2s.is_a2s_event(dict(EVACUATION_A2S, official="yes"))
     assert not a2s.is_a2s_event({k: v for k, v in SEDIMENT_A2S.items() if k != "cityName"})
-    # SSE の受け口は台風（REST のみ）を除く 17 種別
+    # SSE の受け口は台風（REST のみ）を除く 18 種別
     assert set(a2s.StreamClient.ACCEPTED_KINDS) == set(a2s.EVENT_KINDS) - {"typhoon"}
-    assert len(a2s.EVENT_KINDS) == 18
+    assert len(a2s.EVENT_KINDS) == 19
 
 
 def test_advisory_converters():
@@ -1395,6 +1407,54 @@ def test_new_advisory_kinds_converters():
     assert not a2s.is_a2s_event({k: v for k, v in QUAKE_ADVISORY_A2S.items() if k != "category"})
 
 
+def test_telecom_outage_converter():
+    from aegis import a2s
+    from aegis.convert_advisory import advisory_to_event
+    label = a2s.A2S_SOURCE_LABEL
+
+    tc = a2s.event_to_events(TELECOM_OUTAGE_A2S, [TAKASAKI])[0]
+    assert tc.kind == "telecom-outage"
+    assert tc.title == "通信障害情報 NTTドコモ"
+    assert "事業者: NTTドコモ" in tc.body and "状態: 利用不可" in tc.body
+    # ドコモは県ごとの状態を併記する
+    assert "影響エリア（2件）: 東京都（利用不可）、神奈川県（利用しづらい）" in tc.body
+    assert "対象サービス: 音声通話・データ通信" in tc.body
+    assert "発生時刻: 2026-11-30T12:30:00+09:00" in tc.body
+    assert "出典URL: https://example.invalid/docomo-status" in tc.body
+    assert tc.severity == Severity.HIGH and tc.raw["color"] == "#d32f2f"
+    assert tc.raw["carrier"] == "docomo"  # 表示しない事業者 ID も素通し保持
+
+    # degraded は MEDIUM / 橙、状態なしエリアはエリア名だけ
+    degraded = advisory_to_event(dict(
+        TELECOM_OUTAGE_A2S, carrier="rakuten", carrierName="楽天モバイル",
+        status="degraded", areas=[{"name": "関東地方"}],
+        reportedAt="2026-11-30T13:00:00+09:00"), label)
+    assert degraded is not None and degraded.severity == Severity.MEDIUM
+    assert degraded.raw["color"] == "#ef6c00"
+    assert "状態: 利用しづらい" in degraded.body and "影響エリア（1件）: 関東地方" in degraded.body
+    assert "出典時点: 2026-11-30T13:00:00+09:00" in degraded.body
+
+    # 復旧は締めの更新として INFO / 緑で Event 化し、復旧時刻を出す
+    recovered = advisory_to_event(dict(
+        TELECOM_OUTAGE_A2S, status="recovered", areas=[],
+        endedAt="2026-11-30T15:00:00+09:00"), label)
+    assert recovered is not None and "通信復旧" in recovered.title
+    assert recovered.severity == Severity.INFO and recovered.raw["color"] == "#43a047"
+    assert "状態: 復旧" in recovered.body and "復旧時刻: 2026-11-30T15:00:00+09:00" in recovered.body
+
+    # エリアは 10 件まで＋ほかN件（切り捨てない。停電の市区町村上限と同じ方針）
+    many = dict(TELECOM_OUTAGE_A2S, areas=[
+        {"name": f"県{i}", "status": "degraded"} for i in range(12)])
+    ev = advisory_to_event(many, label)
+    assert "影響エリア（12件）" in ev.body and "ほか2件" in ev.body
+
+    # 形が崩れたものは弾く（未知の事業者・状態、必須欠落）
+    assert not a2s.is_a2s_event(dict(TELECOM_OUTAGE_A2S, carrier="kddi"))
+    assert not a2s.is_a2s_event(dict(TELECOM_OUTAGE_A2S, status="unknown"))
+    assert not a2s.is_a2s_event(dict(TELECOM_OUTAGE_A2S, areas="東京都"))
+    assert not a2s.is_a2s_event({k: v for k, v in TELECOM_OUTAGE_A2S.items() if k != "carrierName"})
+
+
 def test_coverage_extensions_lg_and_tsunami_observations():
     from aegis import a2s
     # EEW: 予想長周期地震動（イベント最大＋区域別、震度階級ではない素の整数）
@@ -1436,7 +1496,7 @@ def test_coverage_extensions_lg_and_tsunami_observations():
 
 
 def test_no_kind_silently_dropped():
-    """全 18 種別の有効イベントを parse → validate → convert → notify
+    """全 19 種別の有効イベントを parse → validate → convert → notify
     判定のパイプラインへ流し、どの種別も落とされないことを固定する。"""
     from datetime import datetime
     from aegis import a2s
@@ -1458,7 +1518,7 @@ def test_no_kind_silently_dropped():
             assert notified, f"notify decision dropped {fx['kind']}"
             converted_kinds.add(fx["kind"])
         assert converted_kinds == set(a2s.EVENT_KINDS)
-        assert len(fake.sent) >= 18  # 警報は地点照合で複数件になり得る
+        assert len(fake.sent) >= 19  # 警報は地点照合で複数件になり得る
     finally:
         eng.store.close()
 

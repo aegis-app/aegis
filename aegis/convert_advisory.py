@@ -1,11 +1,11 @@
 # ============================================================
 # 📋 Convert advisory — 汎用種別（警報系 13 種別）の Event 化
 # ============================================================
-"""Generic conversion for the thirteen advisory kinds: the ten
+"""Generic conversion for the fourteen advisory kinds: the ten
 added in the Aegis family unification stage 4 (flood / sediment /
 tornado / record-rain / linear-rain / volcano / river / dam /
 heat / evacuation) plus quake-advisory / weather-info /
-power-outage from the hub coverage expansion.
+power-outage from the hub coverage expansion and telecom-outage.
 
 📌 Design: ONE generic renderer plus a per-kind spec table
 (:data:`KIND_SPECS`) instead of ten bespoke converters. Each
@@ -39,7 +39,7 @@ from typing import Callable
 from .models import Event, Severity
 
 # ------------------------------------------------------------
-# 🏷️ 種別ラベル（全 18 種別）
+# 🏷️ 種別ラベル（全 19 種別）
 # ------------------------------------------------------------
 KIND_LABELS = {
     "quake": "地震情報",
@@ -60,14 +60,15 @@ KIND_LABELS = {
     "quake-advisory": "地震臨時・解説情報",
     "weather-info": "気象情報",
     "power-outage": "停電情報",
+    "telecom-outage": "通信障害情報",
 }
 
-# 📌 このモジュールが扱う汎用 13 種別（ハブの EVENT_KINDS のうち
+# 📌 このモジュールが扱う汎用 14 種別（ハブの EVENT_KINDS のうち
 # 専用変換器が無いもの）
 ADVISORY_KINDS = (
     "flood", "sediment", "tornado", "record-rain", "linear-rain",
     "volcano", "river", "dam", "heat", "evacuation",
-    "quake-advisory", "weather-info", "power-outage",
+    "quake-advisory", "weather-info", "power-outage", "telecom-outage",
 )
 
 
@@ -520,7 +521,7 @@ def _evacuation_lines(ev: dict) -> list[str]:
 
 
 # ------------------------------------------------------------
-# 🌏 quake-advisory / 🌦️ weather-info / 🔌 power-outage
+# 🌏 quake-advisory / 🌦️ weather-info / 🔌 power-outage / 📶 telecom-outage
 # ------------------------------------------------------------
 QUAKE_ADVISORY_CATEGORY_LABELS = {
     "nankai-temporary": "南海トラフ地震臨時情報",
@@ -686,6 +687,83 @@ def _power_outage_lines(ev: dict) -> list[str]:
     return lines
 
 
+TELECOM_OUTAGE_STATUS_LABELS = {
+    "degraded": "利用しづらい", "down": "利用不可", "recovered": "復旧",
+}
+TELECOM_OUTAGE_AREA_LIMIT = 10
+
+
+def _telecom_outage_severity(ev: dict) -> Severity:
+    # 📶 down（利用不可）> degraded（利用しづらい）。復旧は締めの
+    # 更新として INFO（停電情報の recovered と同じ扱い）
+    if ev.get("status") == "recovered":
+        return Severity.INFO
+    if ev.get("status") == "down":
+        return Severity.HIGH
+    return Severity.MEDIUM
+
+
+def _telecom_outage_color(ev: dict) -> str:
+    # 🎨 Bot に通信障害の正典色はまだ無いため、同じライフライン系の
+    # 停電情報のパレットに倣う（復旧は緑、利用不可は赤、利用しづらいは橙）
+    if ev.get("status") == "recovered":
+        return "#43a047"
+    if ev.get("status") == "down":
+        return "#d32f2f"
+    return "#ef6c00"
+
+
+def _telecom_outage_title(ev: dict) -> str:
+    carrier = _s(ev.get("carrierName"))
+    state = "通信復旧" if ev.get("status") == "recovered" else "通信障害情報"
+    return f"{state} {carrier}" if carrier else state
+
+
+def telecom_outage_area_lines(ev: dict, limit: int = TELECOM_OUTAGE_AREA_LIMIT) -> list[str]:
+    """影響エリアの表示行。ドコモは県ごとの状態が付くため状態ラベルを
+    併記し、それ以外（状態なし）はエリア名だけを出す。"""
+    out: list[str] = []
+    for a in (ev.get("areas") or [])[:limit]:
+        if not isinstance(a, dict):
+            continue
+        name = _s(a.get("name"))
+        if not name:
+            continue
+        label = TELECOM_OUTAGE_STATUS_LABELS.get(_s(a.get("status")))
+        out.append(f"{name}（{label}）" if label else name)
+    return out
+
+
+def _telecom_outage_lines(ev: dict) -> list[str]:
+    lines: list[str] = []
+    parts: list[str] = []
+    if _s(ev.get("carrierName")):
+        parts.append(f"事業者: {_s(ev.get('carrierName'))}")
+    status_label = TELECOM_OUTAGE_STATUS_LABELS.get(_s(ev.get("status")))
+    if status_label:
+        parts.append(f"状態: {status_label}")
+    if parts:
+        lines.append(" / ".join(parts))
+    areas = [a for a in (ev.get("areas") or []) if isinstance(a, dict)]
+    if areas:
+        shown = telecom_outage_area_lines(ev)
+        rest = len(areas) - len(shown)
+        lines.append(f"影響エリア（{len(areas)}件）: {'、'.join(shown)}"
+                     + (f" ほか{rest}件" if rest > 0 else ""))
+    if _s(ev.get("detail")):
+        lines.append(_s(ev.get("detail")))
+    tparts: list[str] = []
+    if _s(ev.get("endedAt")):
+        tparts.append(f"復旧時刻: {_s(ev.get('endedAt'))}")
+    if _s(ev.get("reportedAt")):
+        tparts.append(f"出典時点: {_s(ev.get('reportedAt'))}")
+    if tparts:
+        lines.append(" / ".join(tparts))
+    if _s(ev.get("sourceUrl")):
+        lines.append(f"出典URL: {_s(ev.get('sourceUrl'))}")
+    return lines
+
+
 def _evacuation_guide(ev: dict) -> str:
     if ev.get("status") == "lifted":
         return ""
@@ -709,7 +787,7 @@ class KindSpec:
     severity: Callable[[dict], Severity]         # 内部 Severity への写像
     title: Callable[[dict], str]
     lines: Callable[[dict], list[str]]           # 時刻行を除く本文行
-    time_kind: str                               # "report"（発表時刻）| "observed"（観測時刻）
+    time_kind: str                               # "report"（発表時刻）| "observed"（観測時刻）| "reported"（情報時刻）| "started"（発生時刻）
     guide: str = ""                              # 既定の行動ガイド
 
 
@@ -751,6 +829,9 @@ KIND_SPECS: dict[str, KindSpec] = {
     "power-outage": KindSpec(KIND_LABELS["power-outage"], _power_outage_color, _power_outage_severity,
                              _power_outage_title, _power_outage_lines, "reported",
                              "復旧見込みは電力会社の発表を確認する。冷蔵庫の開閉を控え、懐中電灯を用意する"),
+    "telecom-outage": KindSpec(KIND_LABELS["telecom-outage"], _telecom_outage_color, _telecom_outage_severity,
+                               _telecom_outage_title, _telecom_outage_lines, "started",
+                               "復旧見込みは通信事業者の公式発表を確認する"),
 }
 
 
@@ -759,6 +840,8 @@ def _time_of(ev: dict, spec: KindSpec) -> tuple[str, str]:
     発表時刻。避難情報の発表時刻は announcedAt（無ければ time）。"""
     if spec.time_kind == "observed":
         return "観測時刻", _s(ev.get("observedAt")) or _s(ev.get("time"))
+    if spec.time_kind == "started":
+        return "発生時刻", _s(ev.get("startedAt")) or _s(ev.get("time"))
     if spec.time_kind == "reported":
         return "情報時刻", _s(ev.get("reportedAt")) or _s(ev.get("time"))
     if ev.get("kind") == "evacuation":

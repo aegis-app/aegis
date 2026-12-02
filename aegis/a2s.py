@@ -2,8 +2,8 @@
 # 📡 A2S client — A.A.S（Aegis Alert System）への唯一の取得経路
 # ============================================================
 """Client for the A.A.S hub (A2S), the single intake for all
-18 event kinds: earthquakes, tsunamis, EEW, weather warnings,
-typhoons and the thirteen advisory kinds (flood … power-outage).
+19 event kinds: earthquakes, tsunamis, EEW, weather warnings,
+typhoons and the fourteen advisory kinds (flood … telecom-outage).
 
 📌 Contract (the hub's public API):
 - REST ``GET /v1/events`` (Bearer token) returns retained
@@ -48,13 +48,13 @@ from .weather_codes import WARNING_CODES
 
 A2S_SOURCE_LABEL = "A.A.S（Aegis Alert System）"
 
-# 📦 ハブが配信する全 18 種別（ハブの EVENT_KINDS が正）。検証・SSE
+# 📦 ハブが配信する全 19 種別（ハブの EVENT_KINDS が正）。検証・SSE
 # フィルタ・REST 取得はこの集合を基準にし、どの種別も無言で落とさない
 EVENT_KINDS = (
     "quake", "eew", "tsunami", "warning", "typhoon",
     "flood", "sediment", "tornado", "record-rain", "linear-rain",
     "volcano", "river", "dam", "heat", "evacuation",
-    "quake-advisory", "weather-info", "power-outage",
+    "quake-advisory", "weather-info", "power-outage", "telecom-outage",
 )
 
 # 🔌 再接続までの待機（秒）。尽きたら最後の値を繰り返す
@@ -135,7 +135,7 @@ def is_a2s_event(v) -> bool:
                 and isinstance(v.get("warnings"), list) and _is_number(v.get("maxSeverity")))
     if kind == "typhoon":
         return isinstance(v.get("lines"), list)
-    # 📋 汎用種別（convert_advisory が扱う 13 種別）: ハブの型
+    # 📋 汎用種別（convert_advisory が扱う 14 種別）: ハブの型
     # （aegis-alert-system/src/types.ts）の必須フィールドだけを見る。
     # 河川・ダムは川の防災情報の取り込みが止まっていても、形の正しい
     # イベント（フィクスチャ含む）は必ず通す
@@ -182,6 +182,19 @@ def is_a2s_event(v) -> bool:
                 and v.get("status") in ("ongoing", "recovered")
                 and isinstance(v.get("municipalities"), list)
                 and isinstance(v.get("sourceUrl"), str))
+    if kind == "telecom-outage":
+        # 📶 時刻系（startedAt / endedAt / reportedAt）は出典に無い場合
+        # null になるため、文字列か null のどちらかであれば通す
+        def _str_or_none(x):
+            return x is None or isinstance(x, str)
+        return (v.get("carrier") in ("docomo", "rakuten", "softbank")
+                and isinstance(v.get("carrierName"), str)
+                and v.get("status") in ("degraded", "down", "recovered")
+                and isinstance(v.get("areas"), list)
+                and _str_or_none(v.get("startedAt")) and _str_or_none(v.get("endedAt"))
+                and isinstance(v.get("detail"), str)
+                and _str_or_none(v.get("reportedAt"))
+                and isinstance(v.get("time"), str) and isinstance(v.get("sourceUrl"), str))
     return False
 
 
@@ -635,7 +648,7 @@ def fetch_typhoon() -> Event | None:
 
 
 def fetch_advisories(limit: int = 50) -> list[Event]:
-    """汎用 13 種別（flood 〜 power-outage）を種別ごとに REST で取得し
+    """汎用 14 種別（flood 〜 telecom-outage）を種別ごとに REST で取得し
     Event 化する。河川・ダムはハブ側の取り込み停止中は保持イベントが
     無く、空の結果がそのまま空リストになる（エラーにはしない）。"""
     url, token = configured_settings()
@@ -736,7 +749,7 @@ class StreamClient:
     """
 
     # 🌀 台風はブリーフィング表示のみの利用のため SSE では受けない。
-    # それ以外の 17 種別はすべて受ける（種別を無言で落とさない）
+    # それ以外の 18 種別はすべて受ける（種別を無言で落とさない）
     ACCEPTED_KINDS = tuple(k for k in EVENT_KINDS if k != "typhoon")
 
     def __init__(self, on_event, *, url: str, token: str | None = None,

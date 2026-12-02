@@ -136,13 +136,34 @@ def tsunami_events_from_items(items, source_label: str = "A.A.S（Aegis Alert Sy
         else:
             sev, label = Severity.MEDIUM, "津波情報"
             guide = "公式の続報を確認する"
+        # 🌊 津波の観測値（沿岸・沖合）。全件を本文に残す（切り捨てない）
+        obs_parts: list[str] = []
+        for o in item.get("observations") or []:
+            if not isinstance(o, dict):
+                continue
+            station = str(o.get("station") or "")
+            if not station:
+                continue
+            label = str(o.get("heightLabel") or "")
+            if not label and isinstance(o.get("height"), (int, float)):
+                label = f"{o['height']}m"
+            seg = station
+            if label:
+                seg += f" {label}"
+            if o.get("observedAt"):
+                seg += f"（{o['observedAt']}観測"
+                seg += "・沖合）" if o.get("offshore") is True else "）"
+            elif o.get("offshore") is True:
+                seg += "（沖合）"
+            obs_parts.append(seg)
+        obs_note = f" / 観測値: {'、'.join(obs_parts)}" if obs_parts else ""
         title_areas, _total = tsunami_grouped_text(areas, max_names=8)
         body_areas, _ = tsunami_grouped_text(areas)
         title_txt = title_areas or "全国"
         ev = Event(
             kind="tsunami",
             title=f"{label}（{title_txt}）",
-            body=f"対象地域: {body_areas or '全国'} / 発表: {item.get('time','')}",
+            body=f"対象地域: {body_areas or '全国'}{obs_note} / 発表: {item.get('time','')}",
             severity=sev,
             source=source_label,
             event_id=str(item.get("id") or ""),

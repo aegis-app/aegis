@@ -1039,7 +1039,7 @@ def test_http_retry_policy():
 
 
 # ----------------------------------------
-# 📋 汎用種別（段階 4: 全 15 種別対応）
+# 📋 汎用種別（段階 4: 全 15 種別対応 → 18 種別へ拡張）
 # ----------------------------------------
 # フィクスチャはハブの型（aegis-alert-system/src/types.ts）の形に合わせる
 FLOOD_A2S = {
@@ -1168,9 +1168,43 @@ TYPHOON_A2S = {
     "kind": "typhoon", "key": "typhoon:14", "lines": ["・台風第14号"],
     "time": "2026/11/17 09:00:00", "updatedAt": "2026-11-17T00:00:00Z",
 }
+QUAKE_ADVISORY_A2S = {
+    "kind": "quake-advisory", "key": "quake-advisory:気象庁:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "category": "nankai-temporary", "keyword": "巨大地震警戒",
+    "office": "気象庁", "title": "南海トラフ地震臨時情報（巨大地震警戒）",
+    "headline": "南海トラフ地震臨時情報が発表されました",
+    "text": "日頃からの地震の備えを見直してください",
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+}
+WEATHER_INFO_A2S = {
+    "kind": "weather-info", "key": "weather-info:前橋地方気象台:2026-11-30T13:00:00+09:00",
+    "source": "jma-xml", "sources": ["jma-xml"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "office": "前橋地方気象台", "title": "大雨に関する群馬県気象情報",
+    "category": "大雨", "areas": ["群馬県"],
+    "reportDatetime": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "headline": "大雨に警戒してください", "text": "低い土地の浸水に警戒してください",
+}
+POWER_OUTAGE_A2S = {
+    "kind": "power-outage", "key": "power-outage:tepco-pg:10",
+    "source": "power-outage", "sources": ["power-outage"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "utilityId": "tepco-pg", "utilityName": "東京電力パワーグリッド",
+    "prefCode": "10", "prefName": "群馬県", "status": "ongoing",
+    "municipalities": [{"name": "高崎市", "households": 1200, "householdsLabel": "約1,200軒",
+                        "lessThan": False,
+                        "districts": [{"name": "八幡地区", "households": 200,
+                                       "householdsLabel": "約200軒", "lessThan": False}]}],
+    "totalHouseholds": 1200, "totalHouseholdsLabel": "約1,200軒",
+    "reportedAt": "2026-11-30T13:00:00+09:00", "time": "2026-11-30T13:00:00+09:00",
+    "sourceUrl": "https://example.invalid/power", "transition": "occurred",
+}
 ADVISORY_FIXTURES = [FLOOD_A2S, SEDIMENT_A2S, TORNADO_A2S, RECORD_RAIN_A2S,
                      LINEAR_RAIN_A2S, VOLCANO_A2S, RIVER_A2S, DAM_A2S,
-                     HEAT_A2S, EVACUATION_A2S]
+                     HEAT_A2S, EVACUATION_A2S, QUAKE_ADVISORY_A2S,
+                     WEATHER_INFO_A2S, POWER_OUTAGE_A2S]
 
 
 def test_advisory_validation():
@@ -1183,9 +1217,9 @@ def test_advisory_validation():
     assert not a2s.is_a2s_event(dict(DAM_A2S, discharging="yes"))
     assert not a2s.is_a2s_event(dict(EVACUATION_A2S, official="yes"))
     assert not a2s.is_a2s_event({k: v for k, v in SEDIMENT_A2S.items() if k != "cityName"})
-    # SSE の受け口は台風（REST のみ）を除く 14 種別
+    # SSE の受け口は台風（REST のみ）を除く 17 種別
     assert set(a2s.StreamClient.ACCEPTED_KINDS) == set(a2s.EVENT_KINDS) - {"typhoon"}
-    assert len(a2s.EVENT_KINDS) == 15
+    assert len(a2s.EVENT_KINDS) == 18
 
 
 def test_advisory_converters():
@@ -1316,8 +1350,93 @@ def test_advisory_rest_fetch():
         a2s.set_config("", "")
 
 
+def test_new_advisory_kinds_converters():
+    from aegis import a2s
+    from aegis.convert_advisory import advisory_to_event
+    label = a2s.A2S_SOURCE_LABEL
+
+    qa = a2s.event_to_events(QUAKE_ADVISORY_A2S, [TAKASAKI])[0]
+    assert qa.kind == "quake-advisory"
+    assert qa.title == "南海トラフ地震臨時情報（巨大地震警戒）"
+    assert "分類: 南海トラフ地震臨時情報" in qa.body and "キーワード: 巨大地震警戒" in qa.body
+    assert "発表時刻: 2026-11-30T13:00:00+09:00" in qa.body and "発生時刻" not in qa.body
+    assert qa.severity == Severity.CRITICAL and qa.raw["color"] == "#d32f2f"
+    assert qa.raw["keyword"] == "巨大地震警戒"  # 素通し保持
+    # 解説情報（キーワードなし）・調査終了も落とさない
+    commentary = advisory_to_event(dict(QUAKE_ADVISORY_A2S, category="nankai-commentary", keyword=None), label)
+    assert commentary is not None and commentary.severity == Severity.MEDIUM
+    ended = advisory_to_event(dict(QUAKE_ADVISORY_A2S, keyword="調査終了"), label)
+    assert ended is not None and ended.severity == Severity.INFO
+
+    wi = a2s.event_to_events(WEATHER_INFO_A2S, [TAKASAKI])[0]
+    assert wi.kind == "weather-info" and wi.title == "大雨に関する群馬県気象情報"
+    assert "分類: 大雨" in wi.body and "対象地域: 群馬県" in wi.body
+    assert "発表時刻: 2026-11-30T13:00:00+09:00" in wi.body
+    assert wi.severity == Severity.HIGH and wi.raw["color"] == "#ef6c00"
+    early = advisory_to_event(dict(WEATHER_INFO_A2S, category="早期天候"), label)
+    assert early is not None and early.severity == Severity.LOW
+
+    po = a2s.event_to_events(POWER_OUTAGE_A2S, [TAKASAKI])[0]
+    assert po.kind == "power-outage"
+    assert po.title == "停電情報 群馬県（東京電力パワーグリッド）"
+    assert "合計: 約1,200軒" in po.body and "遷移: 新規発生" in po.body
+    assert "高崎市 約1,200軒" in po.body and "八幡地区 約200軒" in po.body
+    assert "出典URL: https://example.invalid/power" in po.body
+    assert "情報時刻: 2026-11-30T13:00:00+09:00" in po.body
+    assert po.severity == Severity.HIGH and po.raw["color"] == "#ef6c00"
+    assert po.raw["utilityId"] == "tepco-pg" and po.raw["prefCode"] == "10"
+    recovered = advisory_to_event(dict(POWER_OUTAGE_A2S, status="recovered", transition="recovered",
+                                       municipalities=[], totalHouseholds=0, totalHouseholdsLabel=""), label)
+    assert recovered is not None and "停電復旧" in recovered.title
+    assert recovered.severity == Severity.INFO and recovered.raw["color"] == "#43a047"
+    # 形が崩れたものは種別ごとに弾く
+    assert not a2s.is_a2s_event(dict(POWER_OUTAGE_A2S, status="unknown"))
+    assert not a2s.is_a2s_event(dict(WEATHER_INFO_A2S, areas="群馬県"))
+    assert not a2s.is_a2s_event({k: v for k, v in QUAKE_ADVISORY_A2S.items() if k != "category"})
+
+
+def test_coverage_extensions_lg_and_tsunami_observations():
+    from aegis import a2s
+    # EEW: 予想長周期地震動（イベント最大＋区域別、震度階級ではない素の整数）
+    eew = dict(EEW_A2S, lgForecast={"from": 2, "to": 3},
+               areaScales=[{"pref": "群馬県", "name": "群馬県南部", "scale": 30, "scaleTo": 40,
+                            "lgFrom": 2, "lgTo": None}])
+    item = a2s.eew_to_item(eew)
+    assert item["lgForecast"] == {"from": 2, "to": 3}
+    assert item["areas"][0]["lgFrom"] == 2 and "lgTo" not in item["areas"][0]
+    ev = a2s.event_to_events(eew, [TAKASAKI])[0]
+    assert "予想長周期地震動: 階級2〜3" in ev.body
+    assert "予想長周期地震動 階級2" in ev.body  # 区域別
+    # lgForecast が無い EEW は従来どおり（節ごと落とす）
+    assert "長周期" not in a2s.event_to_events(EEW_A2S, [TAKASAKI])[0].body
+
+    # 地震: 観測長周期地震動（最大・地域別・観測点）
+    quake = dict(QUAKE_A2S, lg={"maxLgInt": 3, "category": 3,
+                                "areas": [{"pref": "群馬県", "name": "群馬県南部", "maxLgInt": 3}],
+                                "stations": [{"name": "高崎", "lgInt": 3}]})
+    qitem = a2s.quake_to_item(quake)
+    assert qitem["lg"]["maxLgInt"] == 3
+    qev = a2s.event_to_events(quake, [TAKASAKI])[0]
+    assert "長周期地震動: 最大階級3" in qev.body
+    assert "群馬県南部 階級3" in qev.body and "高崎 階級3" in qev.body
+    assert qev.raw["lg"]["category"] == 3  # 表示しない category も素通し保持
+    assert "長周期" not in a2s.event_to_events(QUAKE_A2S, [TAKASAKI])[0].body
+
+    # 津波: 観測値（沿岸・沖合）
+    tsunami = dict(TSUNAMI_A2S, observations=[
+        {"station": "宮古", "observedAt": "2026/11/17 10:20:00", "height": 0.5,
+         "heightLabel": "0.5m", "offshore": False},
+        {"station": "沖合GPS", "observedAt": "2026/11/17 10:15:00", "height": None,
+         "heightLabel": "微弱", "offshore": True}])
+    titem = a2s.tsunami_to_item(tsunami)
+    assert titem["observations"][1]["offshore"] is True
+    tev = a2s.event_to_events(tsunami, [TAKASAKI])[0]
+    assert "観測値: 宮古 0.5m" in tev.body and "沖合GPS 微弱" in tev.body and "沖合" in tev.body
+    assert "観測値" not in a2s.event_to_events(TSUNAMI_A2S, [TAKASAKI])[0].body
+
+
 def test_no_kind_silently_dropped():
-    """全 15 種別の有効イベントを parse → validate → convert → notify
+    """全 18 種別の有効イベントを parse → validate → convert → notify
     判定のパイプラインへ流し、どの種別も落とされないことを固定する。"""
     from datetime import datetime
     from aegis import a2s
@@ -1339,7 +1458,7 @@ def test_no_kind_silently_dropped():
             assert notified, f"notify decision dropped {fx['kind']}"
             converted_kinds.add(fx["kind"])
         assert converted_kinds == set(a2s.EVENT_KINDS)
-        assert len(fake.sent) >= 15  # 警報は地点照合で複数件になり得る
+        assert len(fake.sent) >= 18  # 警報は地点照合で複数件になり得る
     finally:
         eng.store.close()
 

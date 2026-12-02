@@ -112,7 +112,7 @@ def tsunami_grouped_text(areas, max_names: int | None = None) -> tuple[str, int]
     return text, total
 
 
-def tsunami_events_from_items(items, source_label: str = "A.A.S（Aegis Alert System）") -> list[Event]:
+def tsunami_events_from_items(items, source_label: str = "A.A.S（Aegis Alert Service）") -> list[Event]:
     """552 item のリストを Event リストへ変換する（純粋関数）。
     同一視キーは電文 ID。"""
     events: list[Event] = []

@@ -1,11 +1,12 @@
 # ============================================================
-# 📋 Convert advisory — 汎用種別（警報系 13 種別）の Event 化
+# 📋 Convert advisory — 汎用種別（警報系 15 種別）の Event 化
 # ============================================================
-"""Generic conversion for the fourteen advisory kinds: the ten
+"""Generic conversion for the fifteen advisory kinds: the ten
 added in the Aegis family unification stage 4 (flood / sediment /
 tornado / record-rain / linear-rain / volcano / river / dam /
 heat / evacuation) plus quake-advisory / weather-info /
-power-outage from the hub coverage expansion and telecom-outage.
+power-outage from the hub coverage expansion, telecom-outage
+and road-closure.
 
 📌 Design: ONE generic renderer plus a per-kind spec table
 (:data:`KIND_SPECS`) instead of ten bespoke converters. Each
@@ -39,7 +40,7 @@ from typing import Callable
 from .models import Event, Severity
 
 # ------------------------------------------------------------
-# 🏷️ 種別ラベル（全 19 種別）
+# 🏷️ 種別ラベル（全 20 種別）
 # ------------------------------------------------------------
 KIND_LABELS = {
     "quake": "地震情報",
@@ -61,14 +62,16 @@ KIND_LABELS = {
     "weather-info": "気象情報",
     "power-outage": "停電情報",
     "telecom-outage": "通信障害情報",
+    "road-closure": "道路規制情報",
 }
 
-# 📌 このモジュールが扱う汎用 14 種別（ハブの EVENT_KINDS のうち
+# 📌 このモジュールが扱う汎用 15 種別（ハブの EVENT_KINDS のうち
 # 専用変換器が無いもの）
 ADVISORY_KINDS = (
     "flood", "sediment", "tornado", "record-rain", "linear-rain",
     "volcano", "river", "dam", "heat", "evacuation",
     "quake-advisory", "weather-info", "power-outage", "telecom-outage",
+    "road-closure",
 )
 
 
@@ -521,7 +524,7 @@ def _evacuation_lines(ev: dict) -> list[str]:
 
 
 # ------------------------------------------------------------
-# 🌏 quake-advisory / 🌦️ weather-info / 🔌 power-outage / 📶 telecom-outage
+# 🌏 quake-advisory / 🌦️ weather-info / 🔌 power-outage / 📶 telecom-outage / 🛣️ road-closure
 # ------------------------------------------------------------
 QUAKE_ADVISORY_CATEGORY_LABELS = {
     "nankai-temporary": "南海トラフ地震臨時情報",
@@ -764,6 +767,89 @@ def _telecom_outage_lines(ev: dict) -> list[str]:
     return lines
 
 
+ROAD_CLOSURE_CATEGORY_LABELS = {
+    "accident": "事故", "debris": "落下物", "vehicle": "故障車",
+    "emergency-work": "緊急工事", "weather-disaster": "気象・災害",
+    "planned-work": "計画工事", "other": "その他",
+}
+
+
+def _road_closure_severity(ev: dict) -> Severity:
+    # 🛣️ 解除は締めの更新として INFO（停電情報の recovered・通信障害
+    # 情報の復旧と同じ扱い）。実施中は一律 MEDIUM とする
+    if ev.get("status") == "lifted":
+        return Severity.INFO
+    return Severity.MEDIUM
+
+
+def _road_closure_color(ev: dict) -> str:
+    # 🎨 Bot に道路規制情報の正典色はまだ無いため、同じライフライン系の
+    # 停電情報のパレットに倣う（実施中は橙、解除は緑）
+    return "#43a047" if ev.get("status") == "lifted" else "#ef6c00"
+
+
+def _road_closure_title(ev: dict) -> str:
+    # 📰 見出しは出典側で組み立て済み（MLIT は「<路線名> <区間>
+    # 通行止（<原因>）」、RSS は発表タイトル）。解除は接頭辞で明示する
+    title = _s(ev.get("title"))
+    if ev.get("status") == "lifted":
+        return f"通行止解除 {title}" if title else "通行止解除"
+    return title or KIND_LABELS["road-closure"]
+
+
+def _road_closure_lines(ev: dict) -> list[str]:
+    lines: list[str] = []
+    parts: list[str] = []
+    if _s(ev.get("prefecture")):
+        parts.append(f"都道府県: {_s(ev.get('prefecture'))}")
+    if _s(ev.get("roadName")):
+        road = _s(ev.get("roadName"))
+        if _s(ev.get("routeCode")):
+            road += f"（{_s(ev.get('routeCode'))}）"
+        parts.append(f"路線: {road}")
+    if _s(ev.get("section")):
+        parts.append(f"区間: {_s(ev.get('section'))}")
+    if _s(ev.get("direction")):
+        parts.append(f"方向: {_s(ev.get('direction'))}")
+    parts.append("状態: 解除" if ev.get("status") == "lifted" else "状態: 通行止")
+    lines.append(" / ".join(parts))
+    parts = []
+    cause = _s(ev.get("causeText"))
+    cat = ROAD_CLOSURE_CATEGORY_LABELS.get(_s(ev.get("category")))
+    if cause and cat and cat not in cause:
+        parts.append(f"原因: {cause}（{cat}）")
+    elif cause:
+        parts.append(f"原因: {cause}")
+    elif cat:
+        parts.append(f"原因: {cat}")
+    if _s(ev.get("administrator")):
+        parts.append(f"管理者: {_s(ev.get('administrator'))}")
+    if parts:
+        lines.append(" / ".join(parts))
+    tparts: list[str] = []
+    # 📢 発表時刻は RSS 由来のみ（MLIT は null）。規制開始は _time_of が
+    # 代表時刻として出すため、ここでは発表・解除予定だけを出す
+    if _s(ev.get("announcedAt")) and _s(ev.get("startedAt")):
+        tparts.append(f"発表時刻: {_s(ev.get('announcedAt'))}")
+    if _s(ev.get("liftPlannedAt")):
+        tparts.append(f"解除予定: {_s(ev.get('liftPlannedAt'))}")
+    if tparts:
+        lines.append(" / ".join(tparts))
+    extras: list[str] = []
+    length = _num(ev.get("lengthKm"))
+    if length is not None:
+        extras.append(f"延長: {length}km")
+    if ev.get("winter") is True:
+        extras.append("冬期通行規制")
+    if _s(ev.get("note")):
+        extras.append(f"備考: {_s(ev.get('note'))}")
+    if extras:
+        lines.append(" / ".join(extras))
+    if _s(ev.get("sourceUrl")):
+        lines.append(f"出典URL: {_s(ev.get('sourceUrl'))}")
+    return lines
+
+
 def _evacuation_guide(ev: dict) -> str:
     if ev.get("status") == "lifted":
         return ""
@@ -832,6 +918,9 @@ KIND_SPECS: dict[str, KindSpec] = {
     "telecom-outage": KindSpec(KIND_LABELS["telecom-outage"], _telecom_outage_color, _telecom_outage_severity,
                                _telecom_outage_title, _telecom_outage_lines, "started",
                                "復旧見込みは通信事業者の公式発表を確認する"),
+    "road-closure": KindSpec(KIND_LABELS["road-closure"], _road_closure_color, _road_closure_severity,
+                             _road_closure_title, _road_closure_lines, "report",
+                             "迂回路と最新の道路情報は道路管理者と道路情報提供システムで確認する"),
 }
 
 
@@ -845,6 +934,13 @@ def _time_of(ev: dict, spec: KindSpec) -> tuple[str, str]:
     if spec.time_kind == "reported":
         return "情報時刻", _s(ev.get("reportedAt")) or _s(ev.get("time"))
     if ev.get("kind") == "evacuation":
+        return "発表時刻", _s(ev.get("announcedAt")) or _s(ev.get("time"))
+    if ev.get("kind") == "road-closure":
+        # 🛣️ 代表時刻（time = startedAt ?? announcedAt ?? 取得時刻）の
+        # 内実に合わせて名付ける（開始があるものは「規制開始」、
+        # RSS 由来は「発表時刻」。発生時刻とは呼ばない）
+        if _s(ev.get("startedAt")):
+            return "規制開始", _s(ev.get("startedAt"))
         return "発表時刻", _s(ev.get("announcedAt")) or _s(ev.get("time"))
     return "発表時刻", _s(ev.get("reportDatetime")) or _s(ev.get("time"))
 

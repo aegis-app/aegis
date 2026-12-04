@@ -1096,7 +1096,7 @@ def test_http_retry_policy():
 
 
 # ----------------------------------------
-# 📋 汎用種別（段階 4: 全 15 種別対応 → 19 種別へ拡張）
+# 📋 汎用種別（段階 4: 全 15 種別対応 → 20 種別へ拡張）
 # ----------------------------------------
 # フィクスチャはハブの型（aegis-alert-system/src/types.ts）の形に合わせる
 FLOOD_A2S = {
@@ -1270,10 +1270,29 @@ TELECOM_OUTAGE_A2S = {
     "reportedAt": None, "time": "2026-11-30T12:30:00+09:00",
     "sourceUrl": "https://example.invalid/docomo-status",
 }
+# 実キャプチャ（aegis-lib-road-closure の mlit_82 フィクスチャ）の形
+ROAD_CLOSURE_A2S = {
+    "kind": "road-closure",
+    "key": "road-closure:青森県:県道28号岩崎西目屋弘前線:深浦町西岩崎山～西目屋村津軽峠",
+    "source": "mlit-road", "sources": ["mlit-road"],
+    "receivedAt": "2026-11-30T04:00:00Z", "updatedAt": "2026-11-30T04:00:00Z",
+    "provider": "mlit", "administrator": "青森県",
+    "roadName": "県道28号 岩崎西目屋弘前 線", "routeCode": None, "direction": None,
+    "section": "深浦町西岩崎山～西目屋村津軽峠",
+    "sectionStart": "深浦町西岩崎山", "sectionEnd": "西目屋村津軽峠",
+    "category": "weather-disaster", "causeText": "道路損壊", "status": "active",
+    "startedAt": "2026-11-30T08:00:00+09:00", "liftPlannedAt": None,
+    "announcedAt": None, "prefecture": "青森県", "roadClass": "prefectural",
+    "winter": False, "lengthKm": 39.68, "note": None,
+    "title": "県道28号 岩崎西目屋弘前 線 深浦町西岩崎山～西目屋村津軽峠 通行止（道路損壊）",
+    "time": "2026-11-30T08:00:00+09:00",
+    "sourceUrl": "https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_82_1.html",
+}
 ADVISORY_FIXTURES = [FLOOD_A2S, SEDIMENT_A2S, TORNADO_A2S, RECORD_RAIN_A2S,
                      LINEAR_RAIN_A2S, VOLCANO_A2S, RIVER_A2S, DAM_A2S,
                      HEAT_A2S, EVACUATION_A2S, QUAKE_ADVISORY_A2S,
-                     WEATHER_INFO_A2S, POWER_OUTAGE_A2S, TELECOM_OUTAGE_A2S]
+                     WEATHER_INFO_A2S, POWER_OUTAGE_A2S, TELECOM_OUTAGE_A2S,
+                     ROAD_CLOSURE_A2S]
 
 
 def test_advisory_validation():
@@ -1286,9 +1305,9 @@ def test_advisory_validation():
     assert not a2s.is_a2s_event(dict(DAM_A2S, discharging="yes"))
     assert not a2s.is_a2s_event(dict(EVACUATION_A2S, official="yes"))
     assert not a2s.is_a2s_event({k: v for k, v in SEDIMENT_A2S.items() if k != "cityName"})
-    # SSE の受け口は台風（REST のみ）を除く 18 種別
+    # SSE の受け口は台風（REST のみ）を除く 19 種別
     assert set(a2s.StreamClient.ACCEPTED_KINDS) == set(a2s.EVENT_KINDS) - {"typhoon"}
-    assert len(a2s.EVENT_KINDS) == 19
+    assert len(a2s.EVENT_KINDS) == 20
 
 
 def test_advisory_converters():
@@ -1512,6 +1531,67 @@ def test_telecom_outage_converter():
     assert not a2s.is_a2s_event({k: v for k, v in TELECOM_OUTAGE_A2S.items() if k != "carrierName"})
 
 
+def test_road_closure_converter():
+    from aegis import a2s
+    from aegis.convert_advisory import advisory_to_event
+    label = a2s.A2S_SOURCE_LABEL
+
+    rc = a2s.event_to_events(ROAD_CLOSURE_A2S, [TAKASAKI])[0]
+    assert rc.kind == "road-closure"
+    assert rc.title == ROAD_CLOSURE_A2S["title"]
+    assert "都道府県: 青森県" in rc.body and "路線: 県道28号 岩崎西目屋弘前 線" in rc.body
+    assert "区間: 深浦町西岩崎山～西目屋村津軽峠" in rc.body and "状態: 通行止" in rc.body
+    # 原因は出典表記に分類ラベルを補い、管理者を併記する
+    assert "原因: 道路損壊（気象・災害）" in rc.body and "管理者: 青森県" in rc.body
+    assert "延長: 39.68km" in rc.body
+    # 代表時刻は内実に合わせて「規制開始」と名付ける（発生時刻とは呼ばない）
+    assert "規制開始: 2026-11-30T08:00:00+09:00" in rc.body
+    assert "発生時刻" not in rc.body and "発表時刻" not in rc.body
+    assert "出典URL: https://www.road-info-prvs.mlit.go.jp" in rc.body
+    assert rc.severity == Severity.MEDIUM and rc.raw["color"] == "#ef6c00"
+    # 表示しないコード値も素通し保持する
+    assert rc.raw["provider"] == "mlit" and rc.raw["category"] == "weather-disaster"
+    assert rc.raw["roadClass"] == "prefectural" and rc.raw["sectionStart"] == "深浦町西岩崎山"
+
+    # RSS 由来: 路線番号・方向を出し、代表時刻は「発表時刻」になる
+    rss = advisory_to_event(dict(
+        ROAD_CLOSURE_A2S, provider="nexco-east-rss", administrator="NEXCO東日本",
+        roadName="道央自動車道", routeCode="E5", direction="両方向",
+        section="長万部IC～豊浦IC", sectionStart=None, sectionEnd=None,
+        category="emergency-work", causeText="緊急工事",
+        startedAt=None, announcedAt="2026-11-30T17:28:44+09:00",
+        prefecture=None, roadClass="expressway", lengthKm=None,
+        title="【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ",
+        time="2026-11-30T17:28:44+09:00",
+        sourceUrl="https://example.invalid/nexco"), label)
+    assert rss is not None and "路線: 道央自動車道（E5）" in rss.body
+    assert "方向: 両方向" in rss.body and "都道府県" not in rss.body
+    assert "原因: 緊急工事" in rss.body and "管理者: NEXCO東日本" in rss.body
+    assert "発表時刻: 2026-11-30T17:28:44+09:00" in rss.body
+
+    # 解除予定・冬期通行規制・備考はある場合だけ出す
+    planned = advisory_to_event(dict(
+        ROAD_CLOSURE_A2S, winter=True, note="迂回路あり",
+        liftPlannedAt="2026-12-20T17:00:00+09:00"), label)
+    assert planned is not None and "解除予定: 2026-12-20T17:00:00+09:00" in planned.body
+    assert "冬期通行規制" in planned.body and "備考: 迂回路あり" in planned.body
+
+    # 解除は締めの更新として INFO / 緑で Event 化し、見出しで明示する
+    lifted = advisory_to_event(dict(ROAD_CLOSURE_A2S, status="lifted"), label)
+    assert lifted is not None and lifted.title.startswith("通行止解除 ")
+    assert lifted.severity == Severity.INFO and lifted.raw["color"] == "#43a047"
+    assert "状態: 解除" in lifted.body
+
+    # 形が崩れたものは弾く（未知の提供元・状態・分類、型違い、必須欠落）
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, provider="jartic"))
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, status="closed"))
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, category="unknown"))
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, roadClass="city"))
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, lengthKm="39.68"))
+    assert not a2s.is_a2s_event(dict(ROAD_CLOSURE_A2S, winter="yes"))
+    assert not a2s.is_a2s_event({k: v for k, v in ROAD_CLOSURE_A2S.items() if k != "roadName"})
+
+
 def test_coverage_extensions_lg_and_tsunami_observations():
     from aegis import a2s
     # EEW: 予想長周期地震動（イベント最大＋区域別、震度階級ではない素の整数）
@@ -1553,7 +1633,7 @@ def test_coverage_extensions_lg_and_tsunami_observations():
 
 
 def test_no_kind_silently_dropped():
-    """全 19 種別の有効イベントを parse → validate → convert → notify
+    """全 20 種別の有効イベントを parse → validate → convert → notify
     判定のパイプラインへ流し、どの種別も落とされないことを固定する。"""
     from datetime import datetime
     from aegis import a2s
@@ -1575,7 +1655,7 @@ def test_no_kind_silently_dropped():
             assert notified, f"notify decision dropped {fx['kind']}"
             converted_kinds.add(fx["kind"])
         assert converted_kinds == set(a2s.EVENT_KINDS)
-        assert len(fake.sent) >= 19  # 警報は地点照合で複数件になり得る
+        assert len(fake.sent) >= 20  # 警報は地点照合で複数件になり得る
     finally:
         eng.store.close()
 

@@ -317,7 +317,7 @@ class Engine:
             self._a2s_client = a2s.StreamClient(
                 self._on_a2s_event, url=self.a2s_url, token=self.a2s_token)
             self._a2s_client.start()
-            print("   A.A.S: 全 19 種別を A.A.S からのみ取得します（台風は REST のみ、それ以外は SSE プッシュ受信＋REST ポーリング）")
+            print("   A.A.S: 全 20 種別を A.A.S からのみ取得します（台風は REST のみ、それ以外は SSE プッシュ受信＋REST ポーリング）")
         else:
             print("   A.A.S: 未設定のため地震・津波・EEW・気象警報・台風は取得されません（a2s_url / a2s_token を設定してください）")
         last_eew = 0.0

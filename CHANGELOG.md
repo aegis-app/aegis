@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 追加
+- 表示種別を 20 種別へ拡張した: 道路規制情報（road-closure）を検証・SSE 受信（台風を除く 19 種別）・REST 取得のすべてで扱い、汎用レンダラーで Event 化する。見出し・都道府県・路線（路線番号つき）・区間・方向・状態（通行止／解除）・原因・管理者・規制開始・解除予定・延長・冬期通行規制・備考・出典を表示し、解除は「通行止解除」の見出しで締めの更新として扱う。ハブの未表示種別は残り 7 種別となる。表示しないコード値（provider / category / roadClass / sectionStart / sectionEnd）は DESIGN.md に製品差として記録し、raw に保持する
 - 対応種別を A.A.S の全 19 種別へ拡張した: 通信障害情報（telecom-outage）を検証・SSE 受信（台風を除く 18 種別）・REST 取得のすべてで扱い、汎用レンダラーで Event 化する。事業者名・状態（利用しづらい／利用不可／復旧）・影響エリア（ドコモは県ごとの状態を併記、10 件まで＋ほかN件）・概要・発生／復旧時刻・出典を表示する。表示しない事業者 ID（carrier）は DESIGN.md に製品差として記録し、raw に保持する
 - 対応種別を A.A.S の全 18 種別へ拡張した（カバレッジ拡張）: 地震臨時・解説情報（quake-advisory）・気象情報（weather-info）・停電情報（power-outage）を検証・SSE 受信（台風を除く 17 種別）・REST 取得のすべてで扱い、汎用レンダラーで Event 化する。あわせて EEW の予想長周期地震動（lgForecast / 区域別 lgFrom・lgTo）、地震の観測長周期地震動（lg）、津波の観測値（observations）を本文に表示する。表示しないコード値（lg.category / utilityId / prefCode）は DESIGN.md に製品差として記録し、raw に保持する
 

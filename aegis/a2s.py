@@ -2,8 +2,8 @@
 # 📡 A2S client — A.A.S（Aegis Alert Service）への唯一の取得経路
 # ============================================================
 """Client for the A.A.S hub (A2S), the single intake for all
-19 event kinds: earthquakes, tsunamis, EEW, weather warnings,
-typhoons and the fourteen advisory kinds (flood … telecom-outage).
+20 event kinds: earthquakes, tsunamis, EEW, weather warnings,
+typhoons and the fifteen advisory kinds (flood … road-closure).
 
 📌 Contract (the hub's public API):
 - REST ``GET /v1/events`` (Bearer token) returns retained
@@ -48,13 +48,15 @@ from .weather_codes import WARNING_CODES
 
 A2S_SOURCE_LABEL = "A.A.S（Aegis Alert Service）"
 
-# 📦 ハブが配信する全 19 種別（ハブの EVENT_KINDS が正）。検証・SSE
-# フィルタ・REST 取得はこの集合を基準にし、どの種別も無言で落とさない
+# 📦 本クライアントが扱う全 20 種別（ハブの EVENT_KINDS が正）。
+# 検証・SSE フィルタ・REST 取得はこの集合を基準にし、どの種別も
+# 無言で落とさない
 EVENT_KINDS = (
     "quake", "eew", "tsunami", "warning", "typhoon",
     "flood", "sediment", "tornado", "record-rain", "linear-rain",
     "volcano", "river", "dam", "heat", "evacuation",
     "quake-advisory", "weather-info", "power-outage", "telecom-outage",
+    "road-closure",
 )
 
 # 🔌 再接続までの待機（秒）。尽きたら最後の値を繰り返す
@@ -135,7 +137,7 @@ def is_a2s_event(v) -> bool:
                 and isinstance(v.get("warnings"), list) and _is_number(v.get("maxSeverity")))
     if kind == "typhoon":
         return isinstance(v.get("lines"), list)
-    # 📋 汎用種別（convert_advisory が扱う 14 種別）: ハブの型
+    # 📋 汎用種別（convert_advisory が扱う 15 種別）: ハブの型
     # （aegis-alert-system/src/types.ts）の必須フィールドだけを見る。
     # 河川・ダムは川の防災情報の取り込みが止まっていても、形の正しい
     # イベント（フィクスチャ含む）は必ず通す
@@ -194,6 +196,33 @@ def is_a2s_event(v) -> bool:
                 and _str_or_none(v.get("startedAt")) and _str_or_none(v.get("endedAt"))
                 and isinstance(v.get("detail"), str)
                 and _str_or_none(v.get("reportedAt"))
+                and isinstance(v.get("time"), str) and isinstance(v.get("sourceUrl"), str))
+    if kind == "road-closure":
+        # 🛣️ 任意フィールド（routeCode / direction / startedAt /
+        # liftPlannedAt / announcedAt / prefecture / roadClass /
+        # lengthKm / note）は出典に無い場合 null になるため、文字列・
+        # 数値か null のどちらかであれば通す。status は保持される
+        # "active" と、ハブが差分で1回だけ配信する "lifted" のみ
+        def _str_or_none(x):
+            return x is None or isinstance(x, str)
+        return (v.get("provider") in ("mlit", "nexco-east-rss")
+                and isinstance(v.get("administrator"), str)
+                and isinstance(v.get("roadName"), str)
+                and _str_or_none(v.get("routeCode")) and _str_or_none(v.get("direction"))
+                and isinstance(v.get("section"), str)
+                and _str_or_none(v.get("sectionStart")) and _str_or_none(v.get("sectionEnd"))
+                and v.get("category") in ("accident", "debris", "vehicle", "emergency-work",
+                                          "weather-disaster", "planned-work", "other")
+                and isinstance(v.get("causeText"), str)
+                and v.get("status") in ("active", "lifted")
+                and _str_or_none(v.get("startedAt")) and _str_or_none(v.get("liftPlannedAt"))
+                and _str_or_none(v.get("announcedAt")) and _str_or_none(v.get("prefecture"))
+                and (v.get("roadClass") is None
+                     or v.get("roadClass") in ("expressway", "national", "prefectural"))
+                and isinstance(v.get("winter"), bool)
+                and (v.get("lengthKm") is None or _is_number(v.get("lengthKm")))
+                and _str_or_none(v.get("note"))
+                and isinstance(v.get("title"), str)
                 and isinstance(v.get("time"), str) and isinstance(v.get("sourceUrl"), str))
     return False
 
@@ -648,7 +677,7 @@ def fetch_typhoon() -> Event | None:
 
 
 def fetch_advisories(limit: int = 50) -> list[Event]:
-    """汎用 14 種別（flood 〜 telecom-outage）を種別ごとに REST で取得し
+    """汎用 15 種別（flood 〜 road-closure）を種別ごとに REST で取得し
     Event 化する。河川・ダムはハブ側の取り込み停止中は保持イベントが
     無く、空の結果がそのまま空リストになる（エラーにはしない）。"""
     url, token = configured_settings()
@@ -749,7 +778,7 @@ class StreamClient:
     """
 
     # 🌀 台風はブリーフィング表示のみの利用のため SSE では受けない。
-    # それ以外の 18 種別はすべて受ける（種別を無言で落とさない）
+    # それ以外の 19 種別はすべて受ける（種別を無言で落とさない）
     ACCEPTED_KINDS = tuple(k for k in EVENT_KINDS if k != "typhoon")
 
     def __init__(self, on_event, *, url: str, token: str | None = None,

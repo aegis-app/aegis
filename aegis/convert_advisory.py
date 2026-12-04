@@ -58,7 +58,7 @@ KIND_LABELS = {
     "dam": "ダム情報",
     "heat": "熱中症警戒アラート",
     "evacuation": "避難情報",
-    "quake-advisory": "地震臨時・解説情報",
+    "quake-advisory": "地震関連の臨時・解説情報",
     "weather-info": "気象情報",
     "power-outage": "停電情報",
     "telecom-outage": "通信障害情報",

@@ -93,7 +93,7 @@ optional `jma_city_name`), `notify_min_severity` (default `MEDIUM`),
 | SSE | `GET /v1/stream`; frames before the `ready` frame are replay (recorded, never notified); heartbeats are comments; read timeout 90 s |
 | Reconnect | Backoff 5 → 10 → 30 → 60 s; the last received `updatedAt` is sent as `since=` |
 | Dedupe | By `key` + `updatedAt` (500 entries); EEW re-notifies only on scale growth |
-| Kinds over SSE | All 20 handled kinds except typhoon (typhoon is REST-only, briefing-only) |
+| Kinds over SSE | All handled kinds except typhoon (typhoon is REST-only, briefing-only). The 20th kind, road-closure, is not included in the current v1.0.0 release and will be supported in the next release, so v1.0.0 handles 19 kinds (18 over SSE) |
 
 ## 🔨 Build
 
